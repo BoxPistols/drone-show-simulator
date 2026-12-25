@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEnvironment, type SceneEnvironment } from './environment';
+import { GROUND_M, GROUND_SIZE } from './groundLights';
+import { SEAT, SHORE, shoreRadius } from './layout';
+import { STREETS_FROM } from './skyline';
 
 const COUNT = 8;
 let positions: THREE.BufferAttribute;
@@ -19,7 +22,7 @@ const uniform = (name: string) =>
 /** 描画の呼び出しだけを記録する、WebGL を使わない代わりの renderer */
 function fakeRenderer({ half = true, width = 1440, height = 900 } = {}) {
   const state = { target: null as unknown, clear: new THREE.Color(0x123456), alpha: 0.5 };
-  const calls: { target: unknown; children: number }[] = [];
+  const calls: { target: unknown; children: Layer[] }[] = [];
   const renderer = {
     autoClear: false,
     extensions: { has: (name: string) => half && name === 'EXT_color_buffer_float' },
@@ -33,22 +36,15 @@ function fakeRenderer({ half = true, width = 1440, height = 900 } = {}) {
       state.alpha = a;
     },
     render: (scene: THREE.Scene) =>
-      void calls.push({ target: state.target, children: scene.children.length }),
+      void calls.push({ target: state.target, children: scene.children as Layer[] }),
   };
   return { renderer: renderer as unknown as THREE.WebGLRenderer, state, calls };
 }
 
-/** 空と海の層の onBeforeRender を、本体の描画と同じ形で呼ぶ */
+/** 波のある海の onBeforeRender を、本体の描画と同じ形で呼ぶ */
 function beforeRender(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
-  const backdrop = layers()[0]!;
-  backdrop.onBeforeRender(
-    renderer,
-    new THREE.Scene(),
-    camera,
-    backdrop.geometry,
-    backdrop.material,
-    env.group
-  );
+  const [sea] = layers();
+  sea!.onBeforeRender(renderer, new THREE.Scene(), camera, sea!.geometry, sea!.material, env.group);
 }
 
 const camera = new THREE.PerspectiveCamera(45, 1.6, 0.1, 2000);
@@ -68,7 +64,6 @@ afterEach(() => env.dispose());
 
 describe('createEnvironment', () => {
   it('draws every layer before the drones, without depth', () => {
-    expect(layers().length).toBeLessThanOrEqual(5);
     layers().forEach((l, i, all) => {
       expect(l.renderOrder).toBeLessThan(0);
       if (i > 0) expect(l.renderOrder).toBeGreaterThan(all[i - 1]!.renderOrder);
@@ -82,17 +77,21 @@ describe('createEnvironment', () => {
 
   it('writes sRGB by itself in every material', () => {
     for (const l of layers()) {
-      expect(l.material.fragmentShader).toContain('toScreen(');
+      // 空の層は、網の点で直してから画素の間をつなぐ
+      const source = l.material.vertexShader + l.material.fragmentShader;
+      expect(source).toMatch(/= (vec4\()?toScreen\(/);
       expect(l.material.fragmentShader).not.toContain('colorspace_fragment');
       expect(l.material.fragmentShader).not.toContain('tonemapping_fragment');
     }
   });
 
   it('blends the outline of the city without making the picture transparent', () => {
-    const [, , skyline] = layers();
-    expect(skyline!.material.blending).toBe(THREE.CustomBlending);
-    expect(skyline!.material.blendSrcAlpha).toBe(THREE.ZeroFactor);
-    expect(skyline!.material.blendDstAlpha).toBe(THREE.OneFactor);
+    const [, , , streets, skyline] = layers();
+    for (const { material } of [streets!, skyline!]) {
+      expect(material.blending).toBe(THREE.CustomBlending);
+      expect(material.blendSrcAlpha).toBe(THREE.ZeroFactor);
+      expect(material.blendDstAlpha).toBe(THREE.OneFactor);
+    }
   });
 
   it('lights the walls with the sky, more at dawn than at night', () => {
@@ -144,12 +143,81 @@ describe('createEnvironment', () => {
   });
 });
 
+describe('the lamps on the land', () => {
+  const streets = () => layers()[3]!;
+  const city = () => layers()[4]!;
+  const from = (height: number) => {
+    look(height, 320, [0, 45, 0]);
+    env.update(0, camera);
+  };
+
+  it('draws each part of the land once, with the pattern of the lamps only from above', () => {
+    from(SEAT.eye);
+    expect(streets().visible).toBe(false);
+    expect(city().geometry.drawRange.start).toBe(0);
+    from(200);
+    expect(streets().visible).toBe(true);
+    const { start, count } = streets().geometry.drawRange;
+    expect(start).toBe(0);
+    expect(count).toBeGreaterThan(0);
+    expect(city().geometry.drawRange.start).toBe(count);
+    expect(streets().geometry.index).toBe(city().geometry.index);
+  });
+
+  it('leaves the pattern out of the insets and of the light mode', () => {
+    from(200);
+    env.setInset(true);
+    expect(streets().visible).toBe(false);
+    expect(city().geometry.drawRange.start).toBe(0);
+    env.setInset(false);
+    expect(streets().visible).toBe(true);
+    env.setQuality('lite');
+    expect(streets().visible).toBe(false);
+    env.setQuality('mid');
+    expect(streets().visible).toBe(true);
+  });
+
+  it('starts the pattern at a height where the lamps still melt into one', () => {
+    // 高さ 900 画素・画角 45 度の画面で、岸の先の地面を見たとき、1 画素が奥行きの方向に覆う長さ
+    const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(22.5))) / 900;
+    const nearest = shoreRadius(SHORE.cityLeft) + 100;
+    const covered = (pixel * nearest ** 2) / STREETS_FROM;
+    expect(covered).toBeGreaterThan((19 * GROUND_M) / GROUND_SIZE);
+  });
+});
+
+describe('the net of the sky and the sea', () => {
+  it('covers the screen on both sides of the horizon, with finer rows near the horizon', () => {
+    const { position } = layers()[0]!.geometry.attributes;
+    const all = Array.from({ length: position!.count }, (_, i) => i);
+    for (const side of [1, -1]) {
+      const own = all.filter((i) => position!.getZ(i) === side);
+      const rows = [...new Set(own.map((i) => position!.getY(i)))].sort((a, b) => a - b);
+      expect(rows[0]).toBe(0);
+      expect(rows.at(-1)).toBe(1);
+      const gaps = rows.slice(1).map((y, i) => y - rows[i]!);
+      gaps.slice(1).forEach((gap, i) => expect(gap).toBeGreaterThan(gaps[i]!));
+      const x = own.map((i) => position!.getX(i));
+      expect([Math.min(...x), Math.max(...x)]).toEqual([-1, 1]);
+    }
+  });
+
+  it('shares its points between the two layers, and draws every triangle once', () => {
+    const [sea, smooth] = layers();
+    expect(sea!.geometry.attributes.position).toBe(smooth!.geometry.attributes.position);
+    const range = (l: Layer) => l.geometry.drawRange;
+    expect(range(smooth!).start).toBe(0);
+    expect(range(smooth!).count).toBe(range(sea!).start);
+    expect(range(sea!).start + range(sea!).count).toBe(sea!.geometry.index!.count);
+  });
+});
+
 describe('reflections', () => {
   it('renders one small extra pass and puts the renderer back', () => {
     const { renderer, state, calls } = fakeRenderer();
     beforeRender(renderer, camera);
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.children).toBe(2);
+    expect(calls[0]!.children).toHaveLength(2);
     const { width, height } = calls[0]!.target as THREE.WebGLRenderTarget;
     expect(width * height).toBeLessThan((1440 * 900) / 10);
     expect(state.target).toBeNull();
@@ -157,6 +225,26 @@ describe('reflections', () => {
     expect(state.alpha).toBe(0.5);
     expect(renderer.autoClear).toBe(false);
     expect(uniform('uMirror').value).toBe(1);
+  });
+
+  it('copies a drone onto the four corners of its streak, only when the drones have moved', () => {
+    const { renderer, calls } = fakeRenderer();
+    const draw = () => {
+      beforeRender(renderer, camera);
+      const drones = calls.at(-1)!.children.find((c) => c.material.defines.DRONES !== undefined)!;
+      return drones.geometry.attributes.aAt as THREE.BufferAttribute;
+    };
+    const { version } = draw();
+    expect(draw().version).toBe(version);
+    positions.setXYZ(1, 7, 60, -3);
+    positions.needsUpdate = true;
+    const at = draw();
+    expect(at.version).toBeGreaterThan(version);
+    expect(at.count).toBe(COUNT * 4);
+    for (const corner of [4, 5, 6, 7]) {
+      expect([at.getX(corner), at.getY(corner), at.getZ(corner)]).toEqual([7, 60, -3]);
+    }
+    expect(at.getY(8)).toBe(0);
   });
 
   it('keeps the same detail per angle on a tall screen, so that a phone draws fewer pixels', () => {
@@ -179,16 +267,30 @@ describe('reflections', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('is off in lite, and lite also stops the waves and drops half of the stars', () => {
-    const { renderer, calls } = fakeRenderer();
-    const stars = layers()[1]!;
-    const all = stars.geometry.drawRange.count;
+  it('is off in lite, where the sky layer also paints a sea without waves', () => {
+    const [sea, smooth, stars] = layers();
+    const all = stars!.geometry.drawRange.count;
+    const painted = () => {
+      const { start, count } = smooth!.geometry.drawRange;
+      const { array } = smooth!.geometry.index!;
+      const z = [...array.slice(start, start + count)].map((i) =>
+        smooth!.geometry.attributes.position!.getZ(i)
+      );
+      return new Set(z);
+    };
+    expect(sea!.visible).toBe(true);
+    expect(painted()).toEqual(new Set([1]));
+
     env.setQuality('lite');
-    beforeRender(renderer, camera);
-    expect(calls).toHaveLength(0);
-    expect(uniform('uMirror').value).toBe(0);
+    // 映り込みの絵は、波のある海の直前に描く。その海を描かないので、映り込みも描かない
+    expect(sea!.visible).toBe(false);
+    expect(painted()).toEqual(new Set([1, -1]));
     expect(uniform('uWaves').value).toBe(0);
-    expect(stars.geometry.drawRange.count).toBe(all / 2);
+    expect(stars!.geometry.drawRange.count).toBe(all / 2);
+
+    env.setQuality('high');
+    expect(sea!.visible).toBe(true);
+    expect(painted()).toEqual(new Set([1]));
   });
 
   it('is off while an inset is drawn', () => {

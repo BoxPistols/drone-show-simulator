@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeCity } from './city';
 import { buildMesh } from './cityMesh';
 import { PANEL_COLUMNS } from './facade';
-import { type Box, PANELS } from './layout';
+import { type Box, coastline, GROUND, PANELS, SEAT } from './layout';
 
 const box = (z: number, more: Partial<Box> = {}): Box => ({
   x: 0,
@@ -46,6 +46,59 @@ describe('buildMesh', () => {
       const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
       const out = [a[0], a[1] - 30, a[2] + 1300];
       expect(n[0]! * out[0]! + n[1]! * out[1]! + n[2]! * out[2]!).toBeGreaterThan(0);
+    }
+  });
+
+  it('leaves out the walls whose front cannot be seen from anywhere in the bay', () => {
+    /** 作った壁の外向き（x, z）。1 枚が 4 点で、最後の 1 枚は屋上 */
+    const walls = (b: Box) => {
+      const { position } = buildMesh({ ridges: [], boxes: [b] });
+      return Array.from({ length: position.length / 12 - 1 }, (_, i) => {
+        const [x0, , z0, x1, , z1] = position.slice(i * 12);
+        const length = Math.hypot(x1! - x0!, z1! - z0!);
+        return { nx: (z0! - z1!) / length, nz: (x1! - x0!) / length, x: x0!, z: z0! };
+      });
+    };
+    /** カメラの届く範囲の縁を一回りして、壁の表が見える所があるか */
+    const seen = (w: ReturnType<typeof walls>[number]) =>
+      Array.from({ length: 360 }, (_, deg) => (deg * Math.PI) / 180).some(
+        (a) => w.nx * (Math.sin(a) * SEAT.reach - w.x) + w.nz * (Math.cos(a) * SEAT.reach - w.z) > 0
+      );
+    for (const yaw of [0, 0.42, -0.3, 1.2]) {
+      const far = walls(box(-1400, { yaw }));
+      expect(far).toHaveLength(3);
+      expect(far.every(seen)).toBe(true);
+    }
+    // 近い物と動く船は、裏へ回り込めるので全部の壁を持つ
+    expect(walls(box(-500))).toHaveLength(4);
+    expect(walls(box(-1400, { route: 1 }))).toHaveLength(4);
+  });
+
+  it('lays the land before everything else, facing up, from the water to the far end', () => {
+    const coast = coastline();
+    const bare = buildMesh({ ridges: [], boxes: [box(-1300)] });
+    const { position, facade, index } = buildMesh({ ridges: [], boxes: [box(-1300)] }, coast);
+    const points = position.length / 3 - bare.position.length / 3;
+    const at = (i: number) =>
+      [0, 1, 2].map((ch) => position[i * 3 + ch]!) as [number, number, number];
+    for (let i = 0; i < points; i++) {
+      const [x, y, z] = at(i);
+      const { near, far } = coast[i % coast.length]!;
+      const row = Math.floor(i / coast.length);
+      expect(facade[i * 4 + 3]).toBeLessThan(0);
+      expect(y).toBe(row === 0 ? 0 : GROUND);
+      expect(Math.hypot(x, z)).toBeGreaterThan(near - 1);
+      expect(Math.hypot(x, z)).toBeLessThan(far + 1);
+    }
+    // 建物の三角形は、陸の後ろに同じ数だけ並ぶ
+    const own = index.length - bare.index.length;
+    expect(Math.max(...index.slice(0, own))).toBe(points - 1);
+    expect(Math.min(...index.slice(own))).toBe(points);
+    for (let t = 0; t < own; t += 3) {
+      const [a, b, c] = [at(index[t]!), at(index[t + 1]!), at(index[t + 2]!)];
+      const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+      // 岸壁の面は真横を向くので 0。地面は上を向く
+      expect(up).toBeGreaterThan(a[1] === 0 || c[1] === 0 ? -1 : 0);
     }
   });
 

@@ -3,13 +3,13 @@ import type { SkyKey } from '~/types/formations';
 import { createBackdrop } from './backdrop';
 import { makeCity } from './city';
 import { bakeFacades, FACADE_H, FACADE_W, panelAverages } from './facade';
-import { bakeGroundLights, GROUND_SIZE } from './groundLights';
+import { averageLight, bakeGroundLights, GROUND_SIZE } from './groundLights';
 import { ROUTES } from './harbor';
-import { landEnd, polar, shoreRadius, townShare } from './layout';
+import { polar } from './layout';
 import { createReflections, type SharedUniforms } from './reflections';
 import { skylineBands } from './roofline';
 import { bakeSky, SKY_H, SKY_W, skyColor } from './sky';
-import { createSkyline, createStarLayer } from './skyline';
+import { createSkyline, createStarLayer, STREETS_FROM } from './skyline';
 import { makeStars, STAR_COUNT } from './stars';
 import { bakeWaves, WAVE_SIZE } from './waves';
 
@@ -89,20 +89,6 @@ function table(data: Float32Array, width: number, height: number) {
   return texture;
 }
 
-/** 陸の表の、方位の分割数。1 つが岸の辺りで約 8m */
-const SHORE_W = 1024;
-
-/** 方位ごとの陸：手前の岸までの距離（km）・奥の端までの距離（km）・街の灯の割合 */
-function bakeShore() {
-  const out = new Float32Array(SHORE_W * 4);
-  for (let x = 0; x < SHORE_W; x++) {
-    const azimuth = ((x + 0.5) / SHORE_W - 0.5) * 360;
-    const land = [shoreRadius(azimuth) / 1000, landEnd(azimuth) / 1000, townShare(azimuth)];
-    out.set(land, x * 4);
-  }
-  return out;
-}
-
 /** コンクリートやタイルの壁が返す光の、赤・緑・青の偏り（見た目） */
 const WALL_TINT = [1.08, 1, 0.8] as const;
 
@@ -125,7 +111,7 @@ function wallLight(key: SkyKey): THREE.Vector3 {
 }
 
 export function createEnvironment(o: {
-  /** 機体の点と同じバッファ。映り込みが共用する */
+  /** 機体の点と同じバッファ。変わった回だけ、映り込みが読み取る */
   positions: THREE.BufferAttribute;
   colors: THREE.BufferAttribute;
   count: number;
@@ -135,11 +121,13 @@ export function createEnvironment(o: {
   const facadeImage = bakeFacades();
   const waves = image(bakeWaves(), WAVE_SIZE, WAVE_SIZE, THREE.RepeatWrapping);
   const facade = image(facadeImage, FACADE_W, FACADE_H, THREE.ClampToEdgeWrapping);
-  const town = image(bakeGroundLights(), GROUND_SIZE, GROUND_SIZE, THREE.RepeatWrapping);
-  // 浅い角度で見る面なので、横のにじみを抑える
-  facade.anisotropy = 4;
+  const groundLights = bakeGroundLights();
+  const town = image(groundLights, GROUND_SIZE, GROUND_SIZE, THREE.RepeatWrapping);
+  // 浅い角度で見下ろす面なので、横のにじみを抑える
   town.anisotropy = 4;
-  const shore = table(bakeShore(), SHORE_W, 1);
+  // 波は細かくなる所で消していく（optics.ts の waveKeep）ので、ぼかしの段の間はつながなくてよい。海の画素ごとに 3 回
+  // 読むので、読む量を半分にする
+  waves.minFilter = THREE.LinearMipmapNearestFilter;
   // 空の表は、一度見た空の分を作り直さずに使い回す
   const skies = new Map<SkyKey, THREE.DataTexture>();
   const skyOf = (key: SkyKey) => {
@@ -164,23 +152,28 @@ export function createEnvironment(o: {
   };
   const bands = skylineBands(city, panelAverages(facadeImage));
   const reflections = createReflections({ ...o, city, bands, shared });
-  const backdrop = createBackdrop({ waves, shore, town, reflections, shared });
-  const skyline = createSkyline({ city, facade, shared });
+  const backdrop = createBackdrop({ waves, reflections, shared });
+  const townAverage = averageLight(groundLights);
+  const skyline = createSkyline({ city, facade, town, townAverage, waves, shared });
   const stars = createStarLayer({ field: makeStars(), shared, twinkle: !o.reducedMotion });
 
   const group = new THREE.Group();
   group.name = 'environment';
-  [backdrop.mesh, stars.points, skyline.mesh, skyline.lamps].forEach((layer, i) => {
-    layer.traverse((o) => void (o.renderOrder = i - 100));
+  // 海をいちばん先に描く。映り込みの絵はその直前に別の描画先へ描くので、本体を描いている途中で描画先を行き来しなくて済む
+  const { sea, smooth } = backdrop;
+  const { streets, mesh, lamps } = skyline;
+  const layers = [sea, smooth, stars.points, streets, mesh, lamps];
+  layers.forEach((layer, i) => {
+    layer.renderOrder = i - 100;
     group.add(layer);
   });
 
   let level = LEVELS.high;
   let inset = false;
   const size = new THREE.Vector2();
-  backdrop.mesh.onBeforeRender = (renderer, _scene, camera) => {
+  sea.onBeforeRender = (renderer, _scene, camera) => {
     let on = false;
-    if (level.mirror > 0 && !inset) {
+    if (!inset) {
       renderer.getDrawingBufferSize(size);
       // 縦長でも横長でも、1 画素が見込む角度を同じにする。画面より細かくはしない
       const columns = (level.mirror * MIRROR_FINE * size.x) / Math.max(size.y, 1);
@@ -190,20 +183,23 @@ export function createEnvironment(o: {
     backdrop.uniforms.uMirror.value = on ? 1 : 0;
   };
 
+  let above = false;
+  /** 陸に敷いた灯の並びは、上から見るときだけ描く。小窓は小さいので省く */
+  const applyStreets = () => skyline.setStreets(above && !inset && level.waves > 0);
   const applyLevel = () => {
     shared.uWaves.value = level.waves;
     backdrop.setLite(level.waves === 0);
     stars.points.geometry.setDrawRange(0, level.stars);
+    applyStreets();
   };
   applyLevel();
 
   const setSky = (key: SkyKey) => {
     shared.tSky.value = skyOf(key);
     const light = TOWN_LIGHT[key];
-    skyline.uniforms.uWindows.value = light.windows;
     reflections.uniforms.uShine.value = light.shine;
-    backdrop.uniforms.uTownLight.value = light.ground;
-    skyline.uniforms.uAmbient.value.copy(wallLight(key));
+    skyline.setLights(light.windows, light.ground);
+    skyline.ambient.copy(wallLight(key));
   };
   setSky('night');
 
@@ -220,19 +216,22 @@ export function createEnvironment(o: {
     },
     setInset(on) {
       inset = on;
+      applyStreets();
     },
     setGlow(r, g, b, strength) {
       backdrop.uniforms.uGlow.value.set(r * strength, g * strength, b * strength);
     },
-    update(elapsed) {
+    update(elapsed, camera) {
       shared.uTime.value = o.reducedMotion ? 0 : elapsed;
+      above = camera.position.y > STREETS_FROM;
+      applyStreets();
     },
     dispose() {
       reflections.dispose();
       backdrop.dispose();
       skyline.dispose();
       stars.dispose();
-      for (const t of [waves, facade, town, shore, ...skies.values()]) t.dispose();
+      for (const t of [waves, facade, town, ...skies.values()]) t.dispose();
     },
   };
 }

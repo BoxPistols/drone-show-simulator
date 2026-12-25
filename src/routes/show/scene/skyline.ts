@@ -1,24 +1,34 @@
 import * as THREE from 'three';
 import { buildMesh } from './cityMesh';
 import { DITHER, TO_SCREEN } from './glsl';
-import type { City } from './layout';
+import { GROUND_M } from './groundLights';
+import { type City, coastline } from './layout';
 import { HAZE_M, SHIP_DRIFT, SKY_LOOKUP } from './optics';
 import type { SharedUniforms } from './reflections';
+import type { Rgb } from './sky';
 import type { StarField } from './stars';
 
 /** 輪郭を画面で外へ広げる幅（画素）。ここから内へ、この 2 倍の幅でなじませる。0.5 なら画素 1 つ分（0.7 は見た目） */
 const RIM = '0.7';
+/**
+ * 陸に敷いた灯の並びを描き始める、カメラの高さ（m）。これより低いと、岸の先の地面では 1 画素が奥行きの方向に
+ * 街灯の間隔（約 36m）より長く覆うので、並びは見えない。この 2 倍の高さまでに、平均の明るさから並びへ移す
+ */
+export const STREETS_FROM = 30;
+/** 街の濃淡：灯の最も少ない所の割合と、濃い所までの差（見た目） */
+const DENSITY = [0.25, 0.75] as const;
 
 const MESH_VERTEX = /* glsl */ `
-attribute vec4 aFacade; // 窓の画像の横・縦、窓明かりの強さ、高さ m
-attribute vec4 aTone; // 壁が出す光、壁が空の光を返す割合
+attribute vec4 aFacade; // 窓の画像の横・縦、窓明かりの強さ、高さ m（陸の面では負。cityMesh.ts）
+attribute vec4 aTone; // 面が出す光、面が空の光を返す割合
 attribute float aRoute;
 attribute vec4 aEdge; // 隣の壁の向き（x, z）、角の左右、上下の縁の種類（cityMesh.ts の EDGE）
 uniform vec3 uAmbient; // 壁に届く空の光
 uniform float uPixel; // 1 画素が見込む角度（ラジアン）
+uniform vec3 uStreets; // 陸に敷く灯の、平均の明るさ
 varying vec2 vUv;
 varying vec3 vBase;
-varying vec2 vLit;
+varying vec2 vLit; // 窓明かりの強さ、高さ m（STREETS では、陸に敷く灯の強さと、並びを描く割合）
 varying vec4 vRim; // 左・右・上・下の輪郭で 0、反対の端で 1。輪郭でない側は全部 1
 ${SKY_LOOKUP}
 ${SHIP_DRIFT}
@@ -31,6 +41,19 @@ void main() {
   vBase = (aTone.rgb + aTone.a * uAmbient) * air + skyAt(vec3(ray.x, max(ray.y, 0.0), ray.z) / far) * (1.0 - air);
   vUv = aFacade.xy;
   vLit = vec2(aFacade.z * air, aFacade.w);
+  if (aFacade.w < 0.0) {
+    // 街灯は点の光なので、浅い角度で見下ろすほど、画面の同じ広さに入る数が 1/正弦 で増える。0.1 は、浅い角度で手前の
+    // 建物に隠れる分。見下ろす角 40 度のときに、灯の画像のとおりの明るさにする（見た目）
+    float lamps = vLit.x * 0.74 / (max(-ray.y, 0.0) / far + 0.1);
+#ifdef STREETS
+    float detail = smoothstep(${STREETS_FROM.toFixed(1)}, ${(2 * STREETS_FROM).toFixed(1)}, cameraPosition.y);
+    vLit = vec2(lamps, detail);
+    vBase += uStreets * lamps * (1.0 - detail);
+#else
+    vLit = vec2(0.0);
+    vBase += uStreets * lamps;
+#endif
+  }
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
   gl_Position.z = 0.0; // 深度は使わない。カメラの far より遠くても切れない
 
@@ -45,18 +68,37 @@ void main() {
 `;
 
 const MESH_FRAGMENT = /* glsl */ `
-uniform sampler2D tFacade;
-uniform float uWindows; // 窓明かりの明るさ
 varying vec2 vUv;
 varying vec3 vBase;
 varying vec2 vLit;
 varying vec4 vRim;
 ${TO_SCREEN}
 ${DITHER}
-void main() {
+#ifdef STREETS
+uniform sampler2D tTown;
+uniform sampler2D tWaves;
+uniform float uTownLight; // 陸の灯の明るさ
+/** 陸に敷いた、通りの灯。at は地面の位置 m ÷ 画像 1 枚の長さ m */
+vec3 lightAt(vec2 at) {
+  // 向きの違う 2 枚を街区ごとに選び、通りの列が地平まで一直線に続かないようにする。
+  // 選ぶ形と街の濃淡には、波の画像のゆるい濃淡（B）を、1 枚 2600m と 7100m に引き伸ばして使う
+  float area = texture2D(tWaves, at * ${(GROUND_M / 2600).toFixed(4)}).b;
+  float dense = texture2D(tWaves, at.yx * ${(GROUND_M / 7100).toFixed(4)}).b;
+  vec2 turned = vec2(0.86 * at.x + 0.51 * at.y, 0.86 * at.y - 0.51 * at.x) / 1.27;
+  vec3 lamps = mix(texture2D(tTown, at).rgb, texture2D(tTown, turned).rgb, smoothstep(0.47, 0.53, area));
+  return lamps * (${DENSITY[0].toFixed(2)} + ${DENSITY[1].toFixed(2)} * smoothstep(0.3, 0.7, dense)) * uTownLight * vLit.x * vLit.y;
+}
+#else
+uniform sampler2D tFacade;
+uniform float uWindows; // 窓明かりの明るさ
+/** 窓明かりと、通りの灯が壁の下のほうを照らす分（色と、弱まる高さ m は見た目） */
+vec3 lightAt(vec2 at) {
   vec3 street = vec3(0.30, 0.195, 0.10) * exp(-vLit.y / 4.0) + vec3(0.028, 0.02, 0.012) * exp(-vLit.y / 30.0);
-  // 窓明かりと、通りの灯が壁の下のほうを照らす分（色と、弱まる高さ m は見た目）
-  vec3 c = vBase + (texture2D(tFacade, vUv).rgb * vLit.x + street * min(vLit.x * 2.0, 1.0)) * uWindows;
+  return (texture2D(tFacade, at).rgb * vLit.x + street * min(vLit.x * 2.0, 1.0)) * uWindows;
+}
+#endif
+void main() {
+  vec3 c = vBase + lightAt(vUv);
   // 輪郭をなじませる。描画の設定の antialias は、画面全体の画素を増やすので使わない。ここは輪郭の 1 画素だけで済む
   vec4 rim = vRim / max(fwidth(vRim), 1e-5);
   float cover = min(min(rim.x, rim.y), min(rim.z, rim.w)) / (2.0 * ${RIM});
@@ -161,10 +203,19 @@ function geometryOf(list: Record<string, readonly [data: ArrayLike<number>, size
   return geometry;
 }
 
-/** 街・橋・船の形と、その灯の点 */
-export function createSkyline(o: { city: City; facade: THREE.Texture; shared: SharedUniforms }) {
+/** 陸・街・橋・船の形と、その灯の点 */
+export function createSkyline(o: {
+  city: City;
+  facade: THREE.Texture;
+  /** 陸に敷く通りの灯（groundLights.ts）と、その平均の明るさ */
+  town: THREE.Texture;
+  townAverage: Rgb;
+  /** 灯のむらに使う波の画像（waves.ts） */
+  waves: THREE.Texture;
+  shared: SharedUniforms;
+}) {
   const { lights } = o.city;
-  const arrays = buildMesh(o.city);
+  const arrays = buildMesh(o.city, coastline());
   const geometry = geometryOf({
     position: [arrays.position, 3],
     aFacade: [arrays.facade, 4],
@@ -176,22 +227,36 @@ export function createSkyline(o: { city: City; facade: THREE.Texture; shared: Sh
   const uniforms = {
     ...o.shared,
     tFacade: { value: o.facade },
+    tTown: { value: o.town },
+    tWaves: { value: o.waves },
     uAmbient: { value: new THREE.Vector3() },
+    uStreets: { value: new THREE.Vector3() },
     uWindows: { value: 0.5 },
+    uTownLight: { value: 0.5 },
   };
-  const material = new THREE.ShaderMaterial({
-    vertexShader: MESH_VERTEX,
-    fragmentShader: MESH_FRAGMENT,
-    uniforms,
-    depthTest: false,
-    depthWrite: false,
-    // 輪郭の 1 画素を、後ろに塗ってある物となじませる。canvas の透明度は変えない
-    blending: THREE.CustomBlending,
-    blendSrc: THREE.SrcAlphaFactor,
-    blendDst: THREE.OneMinusSrcAlphaFactor,
-    blendSrcAlpha: THREE.ZeroFactor,
-    blendDstAlpha: THREE.OneFactor,
-  });
+  const surface = (defines: Record<string, string>) =>
+    new THREE.ShaderMaterial({
+      defines,
+      vertexShader: MESH_VERTEX,
+      fragmentShader: MESH_FRAGMENT,
+      uniforms,
+      depthTest: false,
+      depthWrite: false,
+      // 輪郭の 1 画素を、後ろに塗ってある物となじませる。canvas の透明度は変えない
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+    });
+  const material = surface({});
+  // 陸だけを、同じ頂点のうちの先頭の分で描く層。灯の並びは画素ごとの計算が重いので、見える高さのときだけ使う
+  const streetsGeometry = new THREE.BufferGeometry();
+  streetsGeometry.attributes = geometry.attributes;
+  streetsGeometry.index = geometry.index;
+  streetsGeometry.boundingSphere = new THREE.Sphere();
+  streetsGeometry.setDrawRange(0, arrays.land);
+  const streetsMaterial = surface({ STREETS: '' });
   const lampGeometry = geometryOf({
     position: [lights.flatMap((l) => [l.x, l.y, l.z]), 3],
     aColor: [lights.flatMap((l) => [...l.color]), 3],
@@ -207,16 +272,40 @@ export function createSkyline(o: { city: City; facade: THREE.Texture; shared: Sh
     ...LIGHT_BLENDING,
   });
   const mesh = new THREE.Mesh(geometry, material);
+  const streets = new THREE.Mesh(streetsGeometry, streetsMaterial);
   const lamps = new THREE.Points(lampGeometry, lampMaterial);
-  mesh.frustumCulled = false;
-  lamps.frustumCulled = false;
+  for (const layer of [mesh, streets, lamps]) layer.frustumCulled = false;
   return {
+    /** 陸に敷いた灯の並び。描いている間は、mesh のほうの陸を省く */
+    streets,
     mesh,
     lamps,
-    uniforms,
+    /** 壁に届く空の光 */
+    ambient: uniforms.uAmbient.value,
     lampUniforms,
+    /** 陸の灯の並びを描くか。描かないときの陸は、平均の明るさで一様に光る */
+    setStreets(on: boolean) {
+      streets.visible = on;
+      geometry.setDrawRange(on ? arrays.land : 0, Infinity);
+    },
+    /** 窓明かりと、陸に敷いた灯の明るさ */
+    setLights(windows: number, ground: number) {
+      uniforms.uWindows.value = windows;
+      uniforms.uTownLight.value = ground;
+      // 濃淡（DENSITY）の平均を掛ける
+      const scale = ground * (DENSITY[0] + DENSITY[1] / 2);
+      uniforms.uStreets.value.fromArray(o.townAverage).multiplyScalar(scale);
+    },
     dispose() {
-      for (const d of [geometry, material, lampGeometry, lampMaterial]) d.dispose();
+      const own = [
+        geometry,
+        material,
+        streetsGeometry,
+        streetsMaterial,
+        lampGeometry,
+        lampMaterial,
+      ];
+      for (const d of own) d.dispose();
     },
   };
 }

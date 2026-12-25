@@ -9,8 +9,11 @@ import type { Rgb } from './sky';
 
 const RAD = Math.PI / 180;
 
-/** 観客席：原点からの距離と、目の高さ（m）。6m は岸壁の上に立つ高さの目安。カメラの既定の構図（hooks/cameraRig.ts）も同じ */
-export const SEAT = { distance: 320, eye: 6 } as const;
+/**
+ * 観客席：原点からの距離と、目の高さ（m）。6m は岸壁の上に立つ高さの目安。reach は、カメラが原点から離れられる限り（m）。
+ * カメラの動き（hooks/cameraRig.ts）も同じ値を使う
+ */
+export const SEAT = { distance: 320, eye: 6, reach: 760 } as const;
 
 /** 窓の並び方。窓の画像（facade.ts）の列の番号と対 */
 export const PANELS = { corridor: 0, home: 1, office: 2, sparse: 3 } as const;
@@ -65,6 +68,14 @@ export interface Light {
   route: number;
   /** 海に引く縦の筋の強さ。0 なら引かない */
   streak: number;
+}
+
+/** 陸の縁の 1 点：方位と、手前の岸・陸の奥の端までの距離（m）、街の灯の割合 */
+export interface Coast {
+  azimuth: number;
+  near: number;
+  far: number;
+  town: number;
 }
 
 export interface City {
@@ -157,4 +168,17 @@ export function landEnd(azimuth: number): number {
 export function townShare(azimuth: number): number {
   const { cityRight, strait } = SHORE;
   return smooth(strait - 2, strait + 4, azimuth) * smooth(cityRight + 30, cityRight + 8, azimuth);
+}
+
+/** 陸の縁を左の端から順にたどる。岸が 3 度のうちに 1km 奥まる水路の両側は、角張らないよう細かくする */
+export function coastline(): Coast[] {
+  const { cape, strait, cityLeft, cityRight } = SHORE;
+  const list: Coast[] = [];
+  for (let azimuth = cape; azimuth <= cityRight + 34; ) {
+    const near = shoreRadius(azimuth);
+    list.push({ azimuth, near, far: landEnd(azimuth), town: townShare(azimuth) });
+    const steep = [strait + 1.5, cityLeft - 1.5].some((middle) => Math.abs(azimuth - middle) < 2.5);
+    azimuth += steep ? 0.25 : 2;
+  }
+  return list;
 }

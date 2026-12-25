@@ -166,6 +166,20 @@ const LAMP_POWER = 60;
 /** 機体の筋の横のにじみの倍率（見た目）。式のとおり（1）だと 660 本が溶け合って 1 枚の板に見えるので、1 機ずつの筋が分かる細さにする */
 const DRONE_SIDEWAYS = 0.35;
 
+/** 筋 1 本 = 四角形 1 枚。角の x は横、y は 0 が遠い端・1 が近い端 */
+const CORNERS = [-1, 0, 1, 0, 1, 1, -1, 1] as const;
+const TRIANGLES = [0, 1, 2, 0, 2, 3] as const;
+
+/** 灯 1 つずつの値（size 個で 1 組）を、四角形の 4 つの角へ同じ値で並べる */
+function toCorners(from: ArrayLike<number>, size: number, to: Float32Array) {
+  let i = 0;
+  for (let lamp = 0; i < to.length; lamp += size) {
+    for (let corner = 0; corner < 4; corner++) {
+      for (let k = 0; k < size; k++) to[i++] = from[lamp + k]!;
+    }
+  }
+}
+
 export function createReflections(o: {
   positions: THREE.BufferAttribute;
   colors: THREE.BufferAttribute;
@@ -185,23 +199,27 @@ export function createReflections(o: {
   const uTexel = { value: 0.002 };
   const { shared } = o;
 
-  // 筋 1 本 = 四角形 1 枚。x は横、y は 0 が遠い端・1 が近い端
-  const quad = new THREE.BufferAttribute(
-    new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]),
-    3
-  );
-  const index = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
+  // インスタンス描画（四角形 1 枚を使い回す書き方）は、GPU の無い環境では 1 本ごとに描画の準備をやり直して遅いので、
+  // 全部の筋の角を 1 つの並びにする
   const make = (
-    attributes: Record<string, THREE.InstancedBufferAttribute>,
+    lamps: Record<string, readonly [values: ArrayLike<number>, size: number]>,
     count: number,
     shine: THREE.IUniform<number>,
     defines: Record<string, string>
   ) => {
-    const geometry = new THREE.InstancedBufferGeometry();
-    geometry.setAttribute('position', quad);
-    geometry.setIndex(index);
-    for (const [name, a] of Object.entries(attributes)) geometry.setAttribute(name, a);
-    geometry.instanceCount = count;
+    const geometry = new THREE.BufferGeometry();
+    const corners = Float32Array.from({ length: count * 8 }, (_, i) => CORNERS[i % 8]!);
+    geometry.setAttribute('position', new THREE.BufferAttribute(corners, 2));
+    for (const [name, [values, size]] of Object.entries(lamps)) {
+      const array = new Float32Array(count * 4 * size);
+      toCorners(values, size, array);
+      geometry.setAttribute(name, new THREE.BufferAttribute(array, size));
+    }
+    const index = Uint16Array.from(
+      { length: count * 6 },
+      (_, i) => Math.floor(i / 6) * 4 + TRIANGLES[i % 6]!
+    );
+    geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.boundingSphere = new THREE.Sphere();
     const material = new THREE.ShaderMaterial({
       defines,
@@ -220,42 +238,48 @@ export function createReflections(o: {
     return mesh;
   };
 
-  // 機体の点と同じ配列を、筋ごとに 1 つずつ読む形で共用する
-  const at = new THREE.InstancedBufferAttribute(o.positions.array, 3);
-  const color = new THREE.InstancedBufferAttribute(o.colors.array, 3);
-  at.setUsage(THREE.DynamicDrawUsage);
-  color.setUsage(THREE.DynamicDrawUsage);
   const drones = make(
-    { aAt: at, aColor: color },
+    { aAt: [o.positions.array, 3], aColor: [o.colors.array, 3] },
     o.count,
     { value: 1 },
     { DRONES: '', POWER: DRONE_POWER.toFixed(1), SIDEWAYS: DRONE_SIDEWAYS.toFixed(2) }
   );
+  /** 機体の位置か色が変わった回だけ、筋の並びへ写す */
+  const follow = (name: string, from: THREE.BufferAttribute) => {
+    const to = drones.geometry.getAttribute(name) as THREE.BufferAttribute;
+    to.setUsage(THREE.DynamicDrawUsage);
+    let seen = from.version;
+    return () => {
+      if (seen === from.version) return;
+      seen = from.version;
+      toCorners(from.array, 3, to.array as Float32Array);
+      to.needsUpdate = true;
+    };
+  };
+  const updates = [follow('aAt', o.positions), follow('aColor', o.colors)];
 
   const lamps = o.city.lights.filter((l) => l.streak > 0);
-  const list = (values: number[], size: number) =>
-    new THREE.InstancedBufferAttribute(new Float32Array(values), size);
   const uShine = { value: 1 };
   const town = make(
     {
-      aAt: list(
+      aAt: [
         [...o.bands.flatMap((b) => [b.x, b.height, b.z]), ...lamps.flatMap((l) => [l.x, l.y, l.z])],
-        3
-      ),
-      aColor: list(
+        3,
+      ],
+      aColor: [
         [
           ...o.bands.flatMap((b) => [...b.color]),
           ...lamps.flatMap((l) => l.color.map((v) => v * l.streak)),
         ],
-        3
-      ),
-      aShape: list(
+        3,
+      ],
+      aShape: [
         [
           ...o.bands.flatMap((b) => [b.width, 0, 0, 1]),
           ...lamps.flatMap((l) => [l.size, l.blink, l.route, 0]),
         ],
-        4
-      ),
+        4,
+      ],
     },
     o.bands.length + lamps.length,
     uShine,
@@ -294,9 +318,7 @@ export function createReflections(o: {
       if (horizon <= -1 && !rolled) return false;
       frame.z = rolled ? 1.1 : Math.min(1.1, horizon);
       uTexel.value = (2 * MARGIN_X) / (p[0]! * target.width);
-      // 位置と色の中身が変わった回だけ送り直す
-      at.version = o.positions.version;
-      color.version = o.colors.version;
+      for (const update of updates) update();
 
       const { autoClear } = renderer;
       const previous = renderer.getRenderTarget();

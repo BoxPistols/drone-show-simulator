@@ -17,6 +17,14 @@ const SOFT: Rgb = [1, 0.8, 0.55];
 const WARM: Rgb = [1, 0.62, 0.3];
 const COOL: Rgb = [0.84, 0.93, 1];
 
+/** 灯の画像の平均の明るさ（線形 RGB）。並びが見分けられない低い視点では、地面にこの明るさを一様に足す */
+export function averageLight(image: Uint8Array): Rgb {
+  const sum: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < image.length; i++) if (i % 4 < 3) sum[i % 4]! += image[i]!;
+  const scale = 1 / (255 * (image.length / 4));
+  return [sum[0] * scale, sum[1] * scale, sum[2] * scale];
+}
+
 export function bakeGroundLights(): Uint8Array<ArrayBuffer> {
   const rand = prng(480);
   const light = new Float32Array(GROUND_SIZE * GROUND_SIZE * 3);
