@@ -10,7 +10,7 @@ import {
   staticFile,
   useCurrentFrame,
 } from 'remotion';
-import { findFormation } from '~/lib/formations';
+import { FORMATIONS, TOTAL_TIME, findFormation } from '~/lib/formations';
 import { prng } from '~/lib/prng';
 import { type CloudStep, DroneCloud, fade } from './DroneCloud';
 import { type Layout, LANDSCAPE } from './layout';
@@ -26,8 +26,11 @@ import {
   formationStart,
 } from './timeline';
 
-/** 銀河は平たい円盤なので、斜め上から見下ろす */
-const GALAXY_TILT = -0.85;
+/** 演目の数と総尺。アプリの演目から数える */
+const FORMATION_TOTAL = FORMATIONS.length;
+const TOTAL_CLOCK = [Math.floor(TOTAL_TIME / 60), TOTAL_TIME % 60]
+  .map((n) => String(n).padStart(2, '0'))
+  .join(':');
 
 /** 冒頭から演目シーンの終わりまで、点群は一続きで動かす */
 const MAIN_STEPS: CloudStep[] = [
@@ -37,11 +40,10 @@ const MAIN_STEPS: CloudStep[] = [
     id,
     frame: formationStart(i),
     morph: 34,
-    tilt: id === 'galaxy' ? GALAXY_TILT : undefined,
   })),
 ];
 
-const OUTRO_STEPS: CloudStep[] = [{ id: 'galaxy', frame: 0, morph: 1, tilt: GALAXY_TILT }];
+const OUTRO_STEPS: CloudStep[] = [{ id: 'galaxy', frame: 0, morph: 1 }];
 
 const LayoutContext = createContext<Layout>(LANDSCAPE);
 const useLayout = () => useContext(LayoutContext);
@@ -101,7 +103,7 @@ export function Intro({ layout }: IntroProps) {
 
 /* ---------- 背景 ---------- */
 
-/** アプリの #stars-bg と同じグラデーションに、ゆっくり瞬く星を重ねる */
+/** 夜空のグラデーションに、ゆっくり瞬く星を重ねる */
 function Sky() {
   const frame = useCurrentFrame();
   const { width, height } = useLayout();
@@ -139,7 +141,7 @@ function Sky() {
   );
 }
 
-/** 画面四隅の目盛り。アプリの .corner-tick と同じ意匠 */
+/** 画面四隅の目盛り */
 function CornerTicks() {
   const base: CSSProperties = {
     position: 'absolute',
@@ -310,7 +312,7 @@ function FormationLabels() {
               color: COLORS.textDim,
             }}
           >
-            /09
+            /{String(FORMATION_TOTAL).padStart(2, '0')}
           </span>
         </div>
         <div
@@ -358,7 +360,7 @@ function FormationLabels() {
           opacity: Math.min(1, frame / 20),
         }}
       >
-        9 FORMATIONS · 06:08
+        {`${FORMATION_TOTAL} FORMATIONS · ${TOTAL_CLOCK}`}
       </div>
     </AbsoluteFill>
   );
@@ -384,7 +386,7 @@ const FEATURES: Feature[] = [
     en: 'SHOW',
     lines: [
       '660 機 × 9 演目を 3D で観賞',
-      '観客・機体目線・360° の 3 つの視点',
+      '観客席・機体目線・一周の 3 つの視点',
       'Web Audio で生成する環境音楽',
     ],
   },
@@ -396,20 +398,22 @@ const FEATURES: Feature[] = [
     jp: '機体目線',
     en: 'DRONE VIEW',
     lines: [
-      '点をクリックして、その機体に乗る',
+      '機体を押すと、その機体の目線に',
       '最大 4 機の目線を小窓で同時に',
       '機体管理の画面から目線へ直接移動',
     ],
   },
   {
     image: 'choreo.jpg',
+    // 長さ・高度・光の色の欄は右端にあるので、右寄せで切り出す
+    focusX: 100,
     no: '03',
     jp: '振付',
     en: 'CHOREOGRAPHY',
     lines: [
-      '演目の並び替えとパラメータ調整',
-      '音源の波形と BPM グリッドに合わせて配置',
-      '実機連携用の飛行経路を書き出し',
+      '演目の並び・長さ・高度・色を編集',
+      '音源の波形と拍の線を見て長さを調整',
+      '機体ごとの飛行経路を書き出し',
     ],
   },
   {
@@ -419,16 +423,16 @@ const FEATURES: Feature[] = [
     no: '04',
     jp: '機体',
     en: 'FLEET',
-    lines: ['660 機の状態をひと目で管理', '稼働・充電・整備・低電量で絞り込み'],
+    lines: ['660 機の状態を格子と一覧で確認', '充電中・整備・電池わずかで絞り込み'],
   },
   {
     image: 'schedule.jpg',
-    // 見出しと絞り込みは左にあるので、左寄せで切り出す
-    focusX: 0,
+    // 選んだ予定の機体数・確認・担当は右端にあるので、右寄せで切り出す
+    focusX: 100,
     no: '05',
     jp: '運航',
     en: 'SCHEDULE',
-    lines: ['公演のカレンダーと当日のクルー', '天候と出発前の準備状況'],
+    lines: ['公演のカレンダーと担当の参加状況', '使う機体の数と当日までの確認'],
   },
 ];
 if (FEATURES.length !== FEATURE_COUNT) {
