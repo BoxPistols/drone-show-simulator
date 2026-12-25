@@ -6,8 +6,8 @@ import { DRONE_COUNT } from '~/lib/formations';
 interface Props {
   /** いま乗っている機体。未選択は -1 */
   povIndex: number;
-  /** 小窓をまだ足せるか */
-  canAddPip: boolean;
+  /** 小窓を足せない理由。足せるなら null */
+  pipBlocked: string | null;
   onRide: (index: number) => void;
   onAddPip: (index: number) => void;
 }
@@ -26,7 +26,7 @@ function parseDrone(text: string): number | null {
  */
 export const DronePicker = memo(function DronePicker({
   povIndex,
-  canAddPip,
+  pipBlocked,
   onRide,
   onAddPip,
 }: Props) {
@@ -92,7 +92,8 @@ export const DronePicker = memo(function DronePicker({
         <button
           type="button"
           className="ui-btn"
-          disabled={!canAddPip}
+          disabled={pipBlocked !== null}
+          aria-describedby={pipBlocked === null ? undefined : helpId}
           onClick={() => {
             const i = read();
             if (i !== null) {
@@ -105,7 +106,11 @@ export const DronePicker = memo(function DronePicker({
         </button>
       </div>
       <p id={helpId} className="set-hint">
-        番号だけでも指定できます。↑↓ で 1 機ずつ
+        {pipBlocked ?? (
+          <>
+            番号だけでも指定できます<span className="desktop-only">。↑↓ で 1 機ずつ</span>
+          </>
+        )}
       </p>
     </form>
   );

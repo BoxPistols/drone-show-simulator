@@ -32,8 +32,8 @@ interface Options {
   onHudTick: (info: HudInfo) => void;
   /** 解像度を下げ切っても間に合わないとき。軽量モードへ切り替える合図 */
   onAutoLite: () => void;
-  /** WebGL が使えないとき。理由の見立てを添える */
-  onUnavailable: (failure: WebglFailure) => void;
+  /** WebGL が使えないときと、途中で描画が止まったまま戻らないとき。理由の見立てを添える。戻ったら null */
+  onUnavailable: (failure: WebglFailure | null) => void;
   /** スクリーンショット用の操作口 */
   handleRef: React.MutableRefObject<ShowHandle | null>;
   /** 3D 画面の点をクリック / タップしたとき。`add` は Shift を押していたか（小窓に追加） */
@@ -52,6 +52,8 @@ const MAX_STEP = 0.25;
 const HUD_MS = 200;
 /** シェーダーの準備を待つ時間の上限（ms）。これを過ぎたら、終わっていなくても描き始める */
 const COMPILE_MS = 5000;
+/** 途中で失われた WebGL の context が戻るのを待つ時間（ms）。ふつうは 1 秒ほどで戻る。過ぎたら、止まったことを知らせる */
+const LOST_MS = 4000;
 /** 機体の無い所を続けて 2 回押したとみなす、間の時間（ms）と、ずれ（CSS ピクセル） */
 const TWICE_MS = 400;
 const TWICE_PX = 40;
@@ -250,7 +252,8 @@ function startShow(
     // 舞台の中心を、操作の部品に隠れていない範囲の中心へずらす（updateProjectionMatrix も中で呼ばれる）
     camera.setViewOffset(viewW, viewH, rig.shift.x, rig.shift.y, viewW, viewH);
   }
-  function render(allPips = false) {
+  /** dt は前回から群れを進めた時間（秒）。小窓は間引いて描くので、向きの計算に使う */
+  function render(allPips = false, dt = Infinity) {
     renderer.setRenderTarget(null);
     renderer.setViewport(0, 0, viewW, viewH);
     stage.draw(renderer, camera, viewH * dpr, elapsed, false);
@@ -261,6 +264,7 @@ function startShow(
       center: stage.center,
       interval: pipBudget.current(count).interval,
       all: allPips,
+      dt,
       draw: (cam, heightPx) => stage.draw(renderer, cam, heightPx, elapsed, true),
     });
     pips.paste(viewH);
@@ -296,6 +300,8 @@ function startShow(
   let started = false;
   /** 座標を求めてある演目の数 */
   let prepared = 0;
+  /** WebGL の context が失われてから経った時間（ms）。失われていなければ null */
+  let lostFor: number | null = null;
 
   function frame(now: number) {
     rafId = requestAnimationFrame(frame);
@@ -309,6 +315,11 @@ function startShow(
     const dt = Math.min(MAX_STEP, Math.max(0, dtMs / 1000));
     lastNow = now;
     const opts = optsRef.current;
+    if (lostFor !== null) {
+      const before = lostFor;
+      lostFor += dt * 1000;
+      if (before < LOST_MS && lostFor >= LOST_MS) opts.onUnavailable({ kind: 'lost', detail: '' });
+    }
     const state = opts.stateRef.current;
     applyChanges(state, opts.stageInset ?? NO_INSET);
     if (sizeDue) {
@@ -337,7 +348,7 @@ function startShow(
     const flying = state.playing || flock.busy || recolor;
     if (flying) {
       flock.update(state.showTime, dt * pace);
-      stage.sync(flock, dt);
+      stage.sync(flock, dt * pace);
       recolor = false;
       needsRender = true;
     }
@@ -379,7 +390,7 @@ function startShow(
 
     // ---- 描く ----
     if (needsRender) {
-      render();
+      render(false, flying ? dt * pace : Infinity);
       needsRender = false;
       renderedSinceHud = true;
       labelsDirty = true;
@@ -455,10 +466,21 @@ function startShow(
   window.addEventListener('resize', onResize);
   document.addEventListener('visibilitychange', onVisibility);
   // GPU の都合で失われた context が戻ったら、止まっているときも描き直す（資源は three が作り直す）
-  el.addEventListener('webglcontextrestored', () => render(true));
+  el.addEventListener('webglcontextlost', () => {
+    lostFor = 0;
+    el.style.visibility = 'hidden'; // ブラウザは失われた canvas を灰色で塗るので、後ろの空と海を見せる
+  });
+  el.addEventListener('webglcontextrestored', () => {
+    if (lostFor !== null && lostFor >= LOST_MS) optsRef.current.onUnavailable(null);
+    lostFor = null;
+    el.style.visibility = '';
+    render(true);
+  });
 
   handleRef.current = {
     capture: () => {
+      // 失われている間に読み出すと、空の絵が成功したように返ってくる
+      if (renderer.getContext().isContextLost()) return null;
       try {
         // 保存する絵に操作の部品は写らないので、舞台の中心をずらさずに描く。
         // preserveDrawingBuffer を切っているので、描いた直後の同じタスク内で読み出す

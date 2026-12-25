@@ -13,7 +13,7 @@ describe('<DroneStrip>', () => {
     expect(props.onStep.mock.calls.flat()).toEqual([-1, 1]);
     await userEvent.click(screen.getByRole('button', { name: /別の機体の目線へ/ }));
     expect(props.onOther).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: '観客の視点に戻る' }));
+    await userEvent.click(screen.getByRole('button', { name: '観客席に戻る' }));
     expect(props.onBack).toHaveBeenCalledTimes(1);
   });
 });

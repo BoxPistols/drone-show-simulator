@@ -78,6 +78,18 @@ describe('<TweaksPanel>', () => {
     expect(screen.getByRole('switch', { name: /残像/ })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('in lite mode, says that trails and PiPs do not work instead of switching nothing', async () => {
+    const { props } = renderPanel({ prefs: { ...DEFAULT_PREFS, lite: true }, maxPips: 0 });
+    const trails = screen.getByRole('switch', { name: '光の残像' });
+    expect(trails).toHaveAttribute('aria-disabled', 'true');
+    expect(trails).toHaveAccessibleDescription('軽量モードでは出ません');
+    await userEvent.click(trails);
+    expect(props.onToggle).not.toHaveBeenCalled();
+    const add = screen.getByRole('button', { name: '小窓に追加' });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription('軽量モードでは、小窓を追加できません');
+  });
+
   it('is hidden from assistive tech when closed but stays in the DOM', () => {
     const { container } = renderPanel({ open: false });
     const panel = container.querySelector('#tweaks-panel');
@@ -90,7 +102,7 @@ describe('<TweaksPanel>', () => {
     const views = within(screen.getByRole('radiogroup', { name: '視点' }));
     expect(views.getAllByRole('radio')).toHaveLength(3);
     expect(views.getByRole('radio', { name: '観客席' })).toBeChecked();
-    await userEvent.click(views.getByRole('radio', { name: '機体' }));
+    await userEvent.click(views.getByRole('radio', { name: '機体目線' }));
     expect(props.onCameraChange).toHaveBeenCalledWith('drone');
     await userEvent.click(views.getByRole('radio', { name: '一周' }));
     expect(props.onCameraChange).toHaveBeenCalledWith('fly');

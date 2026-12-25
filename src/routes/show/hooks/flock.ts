@@ -51,9 +51,13 @@ function bloomAt(s: number): number {
   return (1 / Math.sqrt((1 - s) * (1 - s) + s * s) - 1) / (Math.SQRT2 - 1);
 }
 
-/** 移動の進み x（0..1）での灯の明るさ。動き始めに落とし、着く少し前からともす。depth は落とす深さ（0..1） */
-export function travelLight(x: number, depth = 1): number {
-  return 1 - depth * (1 - TRAVEL_LIGHT) * (smooth(x, 0, 0.18) - smooth(x, 0.76, 1));
+/**
+ * 移動の進み x（0..1）での灯の明るさ。動き始めに落とし、着く少し前からともす。depth は落とす深さ（0..1）、
+ * from と to は出発と到着の明るさ。暗いまま行き先が変わっても、いまの明るさからつなぐ（暗さを掛け合わせない）
+ */
+export function travelLight(x: number, depth = 1, from = 1, to = 1): number {
+  const cruise = 1 - depth * (1 - TRAVEL_LIGHT);
+  return from + (cruise - from) * smooth(x, 0, 0.18) + (to - cruise) * smooth(x, 0.76, 1);
 }
 
 /** 再生位置 t（秒）に当たる演目の番号 */
@@ -159,6 +163,9 @@ export interface Flock {
 export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): Flock {
   const positions = new Float32Array(N);
   const colors = new Float32Array(N);
+  /** 灯の色と、明るさ（着いているときを 1 とする）。colors はこの 2 つの積 */
+  const tint = new Float32Array(N);
+  const light = new Float32Array(DRONE_COUNT);
   const poseA = new Float32Array(N);
   const poseB = new Float32Array(N);
   const colorA = new Float32Array(N);
@@ -174,11 +181,12 @@ export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): F
   /** 直前の update の再生位置 */
   let lastT = t0;
 
-  /** シークの合流。出発点の位置・速さ・灯の色と、経った時間・着くまでの時間（秒） */
+  /** シークの合流。出発点の位置・速さ・灯の色・明るさと、経った時間・着くまでの時間（秒） */
   let join: {
     from: Float32Array;
     velocity: Float32Array;
-    color: Float32Array;
+    tint: Float32Array;
+    light: Float32Array;
     leg: Leg;
     age: number;
     duration: number;
@@ -194,7 +202,7 @@ export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): F
     if (b >= 0 && (!same || FORMATIONS[b]!.id === 'wave')) formationColors(b, palette, colorB, tb);
   }
 
-  /** 再生位置 t の、予定どおりの姿を positions と colors に書く */
+  /** 再生位置 t の、予定どおりの姿を positions・tint・light に書く */
   function schedule(t: number) {
     const k = formationAt(t);
     const f = FORMATIONS[k]!;
@@ -217,7 +225,8 @@ export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): F
     if (to < 0) {
       loadColors(from, ta, -1, 0);
       positions.set(poseA);
-      colors.set(colorA);
+      tint.set(colorA);
+      light.fill(1);
       return;
     }
     const b = FORMATIONS[to]!;
@@ -246,10 +255,10 @@ export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): F
         o
       );
       const mix = smooth(x, 0.3, 0.75);
-      const light = travelLight(x, leg.dim[i]);
+      light[i] = travelLight(x, leg.dim[i]);
       for (let c = 0; c < 3; c++) {
         const p = colorA[o + c]!;
-        colors[o + c] = (p + (colorB[o + c]! - p) * mix) * light;
+        tint[o + c] = p + (colorB[o + c]! - p) * mix;
       }
     }
   }
@@ -257,7 +266,7 @@ export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): F
   /** シークの合流を、予定どおりの姿に重ねる */
   function applyJoin() {
     if (!join) return;
-    const { from, velocity, color, age, duration, sway } = join;
+    const { from, velocity, age, duration, sway } = join;
     for (let i = 0; i < DRONE_COUNT; i++) {
       const o = i * 3;
       // 全機が同時に、それまでの速さのまま動き出し、着く時刻だけをずらす
@@ -278,30 +287,32 @@ export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): F
         o
       );
       const mix = smooth(x, 0.2, 0.7);
-      const light = travelLight(x, join.leg.dim[i]);
+      light[i] = travelLight(x, join.leg.dim[i], join.light[i], light[i]);
       for (let c = 0; c < 3; c++) {
-        const p = color[o + c]!;
-        colors[o + c] = (p + (colors[o + c]! - p) * mix) * light;
+        const p = join.tint[o + c]!;
+        tint[o + c] = p + (tint[o + c]! - p) * mix;
       }
     }
     if (age >= duration) join = null;
   }
 
-  /** 最初の点灯。低い機体から順にともす */
-  function applyIgnite() {
-    if (igniteAt >= IGNITE) return;
+  /** 色と明るさを掛けて colors に書く。最初の点灯では、低い機体から順にともす */
+  function paint() {
     for (let i = 0; i < DRONE_COUNT; i++) {
       const o = i * 3;
-      const lag = Math.min(1, positions[o + 1]! / 140) * 0.6;
-      const light = smooth(igniteAt / IGNITE, lag, lag + 0.4);
-      for (let c = 0; c < 3; c++) colors[o + c] = colors[o + c]! * light;
+      let k = light[i]!;
+      if (igniteAt < IGNITE) {
+        const lag = Math.min(1, positions[o + 1]! / 140) * 0.6;
+        k *= smooth(igniteAt / IGNITE, lag, lag + 0.4);
+      }
+      for (let c = 0; c < 3; c++) colors[o + c] = tint[o + c]! * k;
     }
   }
 
   function place(t: number) {
     schedule(t);
     applyJoin();
-    applyIgnite();
+    paint();
   }
 
   place(t0);
@@ -317,7 +328,7 @@ export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): F
     },
     seek(t, rate) {
       const from = positions.slice();
-      const color = colors.slice();
+      const start = { tint: tint.slice(), light: light.slice() };
       const velocity = new Float32Array(N);
       if (rate > 0 || join) {
         // 今の速さは、わずかに先の姿との差から求める。描画の間隔に左右されない
@@ -335,14 +346,17 @@ export function createFlock(t0: number, palette: PaletteKey, ignite: boolean): F
       join = {
         from,
         velocity,
-        color,
+        ...start,
         leg: plan,
         age: 0,
         duration: SEEK_NEAR + (SEEK - SEEK_NEAR) * far,
         sway: far,
       };
+      // 姿はまだ変えない。続けてもう一度呼ばれても、いまの姿から出発する
       positions.set(from);
-      colors.set(color);
+      tint.set(start.tint);
+      light.set(start.light);
+      paint();
       lastT = t;
     },
     update(t, elapsed) {

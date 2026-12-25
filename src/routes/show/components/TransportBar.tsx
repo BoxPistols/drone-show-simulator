@@ -102,7 +102,7 @@ export const TransportBar = memo(function TransportBar({
         className="bar-play"
         onClick={onPlayToggle}
         aria-label={playing ? '一時停止 (Space)' : '再生 (Space)'}
-        aria-pressed={playing}
+        // 名前が「一時停止」と「再生」で入れ替わるので、押された状態（aria-pressed）は付けない
         title={playing ? '一時停止（Space）' : '再生（Space）'}
       >
         <ShowIcon name={playing ? 'pause' : 'play'} size={26} />
@@ -205,7 +205,14 @@ export const TransportBar = memo(function TransportBar({
         ] as const);
 
   return (
-    <div className="show-bar show-fade" role="toolbar" aria-label="再生コントロール">
+    <div
+      id="show-controls"
+      className="show-bar show-fade"
+      role="toolbar"
+      aria-label="再生コントロール"
+      // 「操作欄へスキップ」の行き先
+      tabIndex={-1}
+    >
       {parts.map(([key, node]) => (
         <Fragment key={key}>{node}</Fragment>
       ))}

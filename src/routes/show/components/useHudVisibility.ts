@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useLatestRef } from '~/hooks/useLatestRef';
 import { HUD_IDLE_MS, type HudMode, hudReducer, POINTER_SLOP_PX } from './hudVisibility';
+import { TAP_SLOP_MOUSE } from '../picking';
 import { focusKind, normalizeKey } from './shortcuts';
 
 interface Options {
@@ -16,17 +17,19 @@ export interface HudVisibility {
   toggle: () => void;
   /** 必ず出す */
   reveal: () => void;
-  /** 消えていた操作欄を呼び戻しただけのタップか。その指では機体を選ばせない */
+  /** 消えていた操作欄を呼び戻しただけのタップやクリックか。そのときは機体を選ばせない */
   isWakeTap: () => boolean;
   /** マウスや指で押したために付いただけのフォーカスか */
   isSoftFocus: (target: EventTarget | null) => boolean;
 }
 
+/** マウスを乗せている間は消さない部品。読んでいる途中や、押す直前に消えないように */
+const PARTS = '.show-bar, .show-menu, .view-pill, .pip-layer';
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
 /**
  * 操作欄とメニューの出し入れ。再生中に HUD_IDLE_MS のあいだ操作が無ければ消し、
- * マウス・指・キー・フォーカスで戻す。消えていても DOM には残るので、読み上げと Tab では使える。
+ * マウス・指・キー・フォーカスで戻す。部品の上にマウスがある間は消さない。消えていても DOM には残るので、読み上げと Tab では使える。
  */
 export function useHudVisibility({ rootRef, hold }: Options): HudVisibility {
   const [mode, dispatch] = useReducer(hudReducer, 'shown');
@@ -36,11 +39,15 @@ export function useHudVisibility({ rootRef, hold }: Options): HudVisibility {
   const softFocus = useRef<EventTarget | null>(null);
   /** 部品にキーボードのフォーカスがあるか（押しただけのフォーカスは数えない） */
   const [focusInside, setFocusInside] = useState(false);
+  /** マウスが部品の上にあるか */
+  const [mouseOver, setMouseOver] = useState(false);
 
   useEffect(() => {
     let byPointer = false;
     let lastX = 0;
     let lastY = 0;
+    /** 操作欄を自分で消しているときに、マウスで押した場所 */
+    let pressed: { x: number; y: number } | null = null;
 
     const activity = () => {
       lastActivity.current = performance.now();
@@ -51,10 +58,27 @@ export function useHudVisibility({ rootRef, hold }: Options): HudVisibility {
     const onPointerDown = (e: PointerEvent) => {
       byPointer = true;
       const finger = e.pointerType === 'touch' || e.pointerType === 'pen';
-      // 指には「動かすだけ」が無いので、消えているときの最初のタップは呼び戻しだけに使う
-      wakeTap.current = finger && modeRef.current !== 'shown';
-      if (wakeTap.current) dispatch('reveal');
+      // 指には「動かすだけ」が無いので、消えているときの最初のタップは呼び戻しだけに使う。
+      // 自分で消したときはマウスを動かしても戻らないので、マウスで押したときも同じにする
+      const mouse = e.pointerType === 'mouse' && e.button === 0 && modeRef.current === 'off';
+      wakeTap.current = (finger && modeRef.current !== 'shown') || mouse;
+      pressed = mouse ? { x: e.screenX, y: e.screenY } : null;
+      // マウスは、離すまで待つ。消したまま、ドラッグで向きを変えられるように
+      if (wakeTap.current && !mouse) dispatch('reveal');
       activity();
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (pressed && Math.hypot(e.screenX - pressed.x, e.screenY - pressed.y) <= TAP_SLOP_MOUSE) {
+        dispatch('reveal');
+      }
+      pressed = null;
+    };
+    const onPointerOver = (e: PointerEvent) => {
+      const on = e.target instanceof Element && e.target.closest(PARTS) !== null;
+      setMouseOver(e.pointerType === 'mouse' && on);
+    };
+    const onPointerOut = (e: PointerEvent) => {
+      if (e.relatedTarget === null) setMouseOver(false); // 窓の外へ出た
     };
     const onPointerMove = (e: PointerEvent) => {
       const moved = Math.abs(e.screenX - lastX) + Math.abs(e.screenY - lastY);
@@ -106,6 +130,9 @@ export function useHudVisibility({ rootRef, hold }: Options): HudVisibility {
     // 途中の部品が伝播を止めても数えられるよう、capture で受ける
     const opts = { capture: true, passive: true } as const;
     window.addEventListener('pointerdown', onPointerDown, opts);
+    window.addEventListener('pointerup', onPointerUp, opts);
+    window.addEventListener('pointerover', onPointerOver, opts);
+    window.addEventListener('pointerout', onPointerOut, opts);
     window.addEventListener('pointermove', onPointerMove, opts);
     window.addEventListener('wheel', activity, opts);
     window.addEventListener('keydown', onKeyDown, true);
@@ -114,6 +141,9 @@ export function useHudVisibility({ rootRef, hold }: Options): HudVisibility {
     window.addEventListener('click', onClick, true);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('pointerover', onPointerOver, true);
+      window.removeEventListener('pointerout', onPointerOut, true);
       window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('wheel', activity, true);
       window.removeEventListener('keydown', onKeyDown, true);
@@ -124,7 +154,7 @@ export function useHudVisibility({ rootRef, hold }: Options): HudVisibility {
   }, [rootRef, modeRef]);
 
   // 操作の無い時間を測る。留める理由が無くなった時点から数え直す
-  const holding = hold || focusInside;
+  const holding = hold || focusInside || mouseOver;
   useEffect(() => {
     if (holding || mode !== 'shown') return;
     lastActivity.current = performance.now();

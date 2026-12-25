@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '~/components/ui/ToastProvider';
 import { HUD_IDLE_MS } from './components/hudVisibility';
-import type { HudInfo, ShowState } from './types';
+import type { HudInfo, ShowPrefs, ShowState } from './types';
 
 /** 舞台（WebGL）の代わり。ページが渡してきた値を受け取るだけにして、画面側のつながりを確かめる */
 interface StageOptions {
@@ -59,12 +59,12 @@ describe('<ShowPage>', () => {
   it('Space plays and pauses from the page, and only once from the focused button', async () => {
     const user = userEvent.setup();
     renderPage();
-    expect(playButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(playButton()).toHaveAccessibleName('一時停止 (Space)');
     await user.keyboard(' ');
-    expect(playButton()).toHaveAttribute('aria-pressed', 'false');
+    expect(playButton()).toHaveAccessibleName('再生 (Space)');
     act(() => playButton().focus());
     await user.keyboard(' ');
-    expect(playButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(playButton()).toHaveAccessibleName('一時停止 (Space)');
     expect(stage.stateRef.current.playing).toBe(true);
   });
 
@@ -194,6 +194,63 @@ describe('<ShowPage>', () => {
     fireEvent.pointerDown(root(), { pointerType: 'touch' });
     act(() => stage.onPickDrone(41, { add: false }));
     expect(document.querySelector('.view-pill')).toHaveTextContent('機体目線 AS-042');
+  });
+
+  it('says how to get back the first time a drone is ridden from the stage, and only once', () => {
+    renderPage();
+    act(() => stage.onPickDrone(280, { add: false }));
+    expect(screen.getByText('AS-281 の目線です。× で観客席に戻ります')).toBeInTheDocument();
+    act(() => stage.onPickDrone(41, { add: false }));
+    expect(screen.queryByText(/AS-042 の目線です/)).not.toBeInTheDocument();
+  });
+
+  it('explains how to touch the stage once, after it is drawn', () => {
+    const hint = /機体を押すとその目線に/;
+    const first = renderPage();
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    stageDraws();
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    first.unmount();
+    renderPage();
+    stageDraws();
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  });
+
+  describe('what is remembered for the next visit', () => {
+    const saved = () => JSON.parse(localStorage.getItem('astra-flock-prefs')!) as ShowPrefs;
+
+    it('starts from the seats after a visit that rode a drone through ?pov=', () => {
+      renderPage('/?pov=AS-042').unmount();
+      renderPage();
+      expect(stage.stateRef.current.camera).toBe('orbit');
+      expect(document.querySelector('.view-pill')).not.toBeInTheDocument();
+    });
+
+    it('does not keep the speed of ?speed=, but keeps one the user picked', async () => {
+      const first = renderPage('/?speed=10');
+      expect(stage.stateRef.current.speed).toBe(10);
+      expect(saved().speed).toBe(1);
+      await userEvent.keyboard('-');
+      expect(saved().speed).toBe(5);
+      first.unmount();
+      renderPage();
+      expect(stage.stateRef.current.speed).toBe(5);
+    });
+
+    it('turns the automatic turning off for reduced motion only until the user turns it on', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('reduced-motion'),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+      const first = renderPage();
+      expect(stage.stateRef.current.rotate).toBe(false);
+      await userEvent.keyboard('t');
+      await userEvent.click(screen.getByRole('switch', { name: '視点をゆっくり動かす' }));
+      first.unmount();
+      renderPage();
+      expect(stage.stateRef.current.rotate).toBe(true);
+    });
   });
 
   it('leaves nothing on the page it came from', () => {

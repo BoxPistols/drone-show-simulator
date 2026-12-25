@@ -48,8 +48,8 @@ export const DroneStrip = memo(function DroneStrip({ povIndex, onStep, onOther, 
         type="button"
         className="bar-btn"
         onClick={onBack}
-        aria-label="観客の視点に戻る"
-        title="観客の視点に戻る"
+        aria-label="観客席に戻る"
+        title="観客席に戻る"
       >
         <Icon name="close" />
       </button>

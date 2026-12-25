@@ -48,6 +48,8 @@ const DRAG_LON = 0.25;
 const DRAG_LAT = 0.2;
 /** 機体目線の見回しで、景色が指の何倍動くか。画面の端まで引かなくても後ろを向けるように、少し速くする（見た目） */
 const LOOK_GAIN = 1.6;
+/** 機体目線で、見上げと見下ろしの限り（ラジアン）。真上や真下では左右の向きが決まらない */
+const PITCH_MAX = 1.4;
 /** 機体目線で、編隊の中心へ向き直る速さ（1/秒）。位置は機体に固定し、向きだけを少し遅らせる */
 const AIM_RATE = 3.3;
 /** 表示領域のずれに追いつく速さ（1/秒） */
@@ -243,6 +245,9 @@ export function createCameraRig(
   /** 観客席から編隊を見上げる角度（度、負）。目の高さが EYE_Y になる */
   const seatLat = () => Math.asin((EYE_Y - LOOK_Y) / baseDist()) / RAD;
 
+  /** 一周する視点の、いまの自動の高さ（度） */
+  const flyLat = () => FLY_LAT + FLY_LAT_SWING * Math.sin(fly.t * 0.09);
+
   /** 近い回り方で、演目の正面へ寄せ始める。利用者が選んだ向きは忘れる */
   function faceFront() {
     const from = lonNow();
@@ -293,7 +298,7 @@ export function createCameraRig(
       // 縦長の画面では、近づくときも編隊が切れない距離までにする
       const near = Math.max(nearestDistance(viewW, viewH, inset), roomy) * user.zoom;
       dist = Math.max(dist * (0.92 + 0.12 * Math.sin(fly.t * 0.06)), Math.min(dist, near));
-      lat = FLY_LAT + FLY_LAT_SWING * Math.sin(fly.t * 0.09) + fly.tilt;
+      lat = flyLat() + fly.tilt;
     }
     lat = clamp(lat, minLat(dist), LAT_MAX);
 
@@ -333,7 +338,7 @@ export function createCameraRig(
     look.rPitch += (look.pitch - look.rPitch) * k;
     look.rFov += (look.fov - look.rFov) * k;
     const theta = aim.theta + look.rYaw;
-    const phi = clamp(aim.phi + look.rPitch, -1.4, 1.4);
+    const phi = clamp(aim.phi + look.rPitch, -PITCH_MAX, PITCH_MAX);
     out.position = [host[0], host[1], host[2]];
     out.dir = [Math.cos(phi) * Math.sin(theta), Math.sin(phi), Math.cos(phi) * Math.cos(theta)];
     out.fov = look.rFov;
@@ -356,7 +361,9 @@ export function createCameraRig(
         // 画面の中央で 1px に当たる角度。画角を狭めるほど（拡大するほど）細かく動く
         const perPx = (2 * Math.tan((look.rFov / 2) * RAD)) / viewH;
         look.yaw += dx * perPx * LOOK_GAIN;
-        look.pitch = clamp(look.pitch + dy * perPx * LOOK_GAIN, -1.2, 1.2);
+        // 上下は、編隊の中心への向きと合わせた角度で止める。編隊の真上や真下にいる機体からも、水平線を見られる
+        const pitch = aim.phi + look.pitch + dy * perPx * LOOK_GAIN;
+        look.pitch = clamp(pitch, -PITCH_MAX, PITCH_MAX) - aim.phi;
         return;
       }
       user.lon -= dx * DRAG_LON;
@@ -365,21 +372,26 @@ export function createCameraRig(
         auto.center = auto.lon;
         auto.phase = 0;
       }
-      if (m === 'fly') fly.tilt = clamp(fly.tilt + dy * DRAG_LAT, -40, 60);
-      else {
+      // 効く範囲の外までは溜めない。溜めると、逆へ引いてもしばらく動かない
+      if (m === 'fly') {
+        const lat = flyLat();
+        fly.tilt = clamp(fly.tilt + dy * DRAG_LAT, minLat(cur.dist) - lat, LAT_MAX - lat);
+      } else {
         const seat = seatLat();
         user.tilt = clamp(user.tilt + dy * DRAG_LAT, minLat(cur.dist) - seat, LAT_MAX - seat);
       }
     },
     zoom(ratio, m) {
       if (m === 'drone') look.fov = clamp(look.fov * ratio, 35, 110);
-      else user.zoom = clamp(user.zoom * ratio, 0.3, 1.5);
+      else user.zoom = clamp(user.zoom * ratio, DIST_MIN / baseDist(), 1.5);
     },
     recenter() {
       faceFront();
       user.tilt = 0;
       user.zoom = 1;
       fly.tilt = 0;
+      // 何周も見回したあとでも、戻るのは半周まで
+      look.rYaw = Math.atan2(Math.sin(look.rYaw), Math.cos(look.rYaw));
       look.yaw = look.pitch = 0;
       look.fov = FOV_DRONE;
     },

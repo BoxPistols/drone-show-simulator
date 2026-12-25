@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DronePicker } from './DronePicker';
 
 function renderPicker(over: Partial<React.ComponentProps<typeof DronePicker>> = {}) {
-  const props = { povIndex: -1, canAddPip: true, onRide: vi.fn(), onAddPip: vi.fn(), ...over };
+  const props = { povIndex: -1, pipBlocked: null, onRide: vi.fn(), onAddPip: vi.fn(), ...over };
   return { ...render(<DronePicker {...props} />), props };
 }
 
@@ -57,7 +57,7 @@ describe('<DronePicker>', () => {
     await userEvent.type(screen.getByLabelText('機体を指定'), '7');
     await userEvent.click(screen.getByRole('button', { name: '小窓に追加' }));
     expect(props.onAddPip).toHaveBeenCalledWith(6);
-    rerender(<DronePicker {...props} canAddPip={false} />);
+    rerender(<DronePicker {...props} pipBlocked="小窓は 4 つまでです" />);
     expect(screen.getByRole('button', { name: '小窓に追加' })).toBeDisabled();
   });
 });

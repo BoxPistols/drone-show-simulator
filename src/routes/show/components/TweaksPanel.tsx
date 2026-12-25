@@ -186,7 +186,13 @@ export const TweaksPanel = memo(function TweaksPanel({
           )}
           <DronePicker
             povIndex={povIndex}
-            canAddPip={maxPips > 0 && pips.length < maxPips}
+            pipBlocked={
+              maxPips === 0
+                ? '軽量モードでは、小窓を追加できません'
+                : pips.length >= maxPips
+                  ? `小窓は ${String(maxPips)} つまでです`
+                  : null
+            }
             onRide={onRide}
             onAddPip={onAddPip}
           />
@@ -238,7 +244,13 @@ export const TweaksPanel = memo(function TweaksPanel({
             on={prefs.rotate}
             onToggle={() => onToggle('rotate')}
           />
-          <Switch label="光の残像" on={prefs.trails} onToggle={() => onToggle('trails')} />
+          <Switch
+            label="光の残像"
+            hint={prefs.lite ? '軽量モードでは出ません' : undefined}
+            on={prefs.trails}
+            disabled={prefs.lite}
+            onToggle={() => onToggle('trails')}
+          />
         </SettingsGroup>
 
         <SettingsGroup title="音">
@@ -275,7 +287,7 @@ export const TweaksPanel = memo(function TweaksPanel({
         <SettingsGroup title="表示の状態">
           <Switch
             label="軽量モード"
-            hint="解像度を抑え、海と光の表現を簡単にします。小窓は使えません"
+            hint="解像度を抑え、海と光の表現を簡単にします。小窓と光の残像は使えません"
             on={prefs.lite}
             onToggle={() => onToggle('lite')}
           />

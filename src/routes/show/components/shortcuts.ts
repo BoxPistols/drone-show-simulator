@@ -69,10 +69,11 @@ const REPEATABLE = new Set<ShortcutCommand>([
   'nextDrone',
 ]);
 
-/** ボタン・ラジオ・スライダーなどが自分で使うキー */
-const WIDGET_KEYS = new Set([
-  ' ',
-  'Enter',
+/** ボタンやリンク、スイッチが自分で使うキー */
+const PRESS_KEYS = new Set([' ', 'Enter']);
+/** ラジオやスライダー、メニューの項目は、矢印なども自分で使う */
+const MOVE_KEYS = new Set([
+  ...PRESS_KEYS,
   'ArrowLeft',
   'ArrowRight',
   'ArrowUp',
@@ -96,17 +97,11 @@ const NON_TEXT_INPUTS = new Set([
   'submit',
 ]);
 
-const WIDGET_SELECTOR = [
-  'a[href]',
-  'button',
-  'input',
-  'summary',
+const MOVE_SELECTOR = [
+  'input[type="radio"]',
+  'input[type="range"]',
   'audio',
   'video',
-  '[role="button"]',
-  '[role="link"]',
-  '[role="switch"]',
-  '[role="checkbox"]',
   '[role="radio"]',
   '[role="slider"]',
   '[role="spinbutton"]',
@@ -114,13 +109,24 @@ const WIDGET_SELECTOR = [
   '[role="tab"]',
   '[role^="menuitem"]',
 ].join(',');
+const PRESS_SELECTOR = [
+  'a[href]',
+  'button',
+  'input',
+  'summary',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="switch"]',
+  '[role="checkbox"]',
+].join(',');
 
-/** フォーカスのある物の種類。text = 文字を打つ欄（と選択欄）/ widget = 押す・選ぶ部品 / none = それ以外 */
-export function focusKind(target: EventTarget | null): 'text' | 'widget' | 'none' {
+/**
+ * フォーカスのある物の種類。text = 文字を打つ欄（と選択欄）/ move = 矢印も使う部品 /
+ * press = 押すだけの部品 / none = それ以外
+ */
+export function focusKind(target: EventTarget | null): 'text' | 'move' | 'press' | 'none' {
   if (!(target instanceof Element)) return 'none';
-  if (target instanceof HTMLInputElement) {
-    return NON_TEXT_INPUTS.has(target.type) ? 'widget' : 'text';
-  }
+  if (target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type)) return 'text';
   if (
     target instanceof HTMLTextAreaElement ||
     target instanceof HTMLSelectElement ||
@@ -128,11 +134,13 @@ export function focusKind(target: EventTarget | null): 'text' | 'widget' | 'none
   ) {
     return 'text';
   }
-  return target.closest(WIDGET_SELECTOR) ? 'widget' : 'none';
+  if (target.closest(MOVE_SELECTOR)) return 'move';
+  return target.closest(PRESS_SELECTOR) ? 'press' : 'none';
 }
 
+/** 部品が自分で使うことのあるキーか */
 export function isWidgetKey(key: string): boolean {
-  return WIDGET_KEYS.has(key);
+  return MOVE_KEYS.has(key);
 }
 
 /**
@@ -162,7 +170,10 @@ export function shortcutFor(
   const kind = focusKind(e.target);
   // 入力欄では、閉じるための Esc だけを受ける
   if (kind === 'text' && key !== 'Escape') return null;
-  if (kind === 'widget' && !softFocus && isWidgetKey(key)) return null;
+  if (!softFocus) {
+    if (kind === 'move' && MOVE_KEYS.has(key)) return null;
+    if (kind === 'press' && PRESS_KEYS.has(key)) return null;
+  }
   const command =
     COMMANDS[key] ??
     (/^[1-9]$/.test(key) && Number(key) <= actCount ? { act: Number(key) - 1 } : null);

@@ -49,6 +49,17 @@ describe('minJerk / travelLight', () => {
     expect(travelLight(1)).toBe(1);
     expect(travelLight(0.5, 0)).toBe(1);
   });
+
+  it('暗いまま行き先が変わっても、掛け合わせずに、いまの明るさからつなぐ', () => {
+    const dark = travelLight(0.5);
+    expect(travelLight(0, 1, dark)).toBeCloseTo(dark);
+    for (let x = 0; x <= 1; x += 0.05) {
+      expect(travelLight(x, 1, dark)).toBeGreaterThan(dark - 1e-9);
+    }
+    // ほとんど動かない機体は、そのまま明るさが戻る
+    expect(travelLight(0.3, 0, dark)).toBeCloseTo(1);
+    expect(travelLight(1, 1, dark, 0.5)).toBeCloseTo(0.5);
+  });
 });
 
 describe('formationAt', () => {
@@ -192,6 +203,31 @@ describe('シーク', () => {
     for (let i = 0; i < 400; i++) flock.update(FORMATIONS[2]!.start + 0.01, 1 / 60);
     expect(flock.busy).toBe(false);
     expect(furthest(flock.positions, rested(2, 0.01))).toBeLessThan(0.01);
+  });
+
+  it('着く前に続けてシークしても、灯は 1 回の移動より暗くならない', () => {
+    // 白に近い配色なら、色の移り変わりで明るさがほとんど変わらない
+    const flock = createFlock(0.01, 'mono', false);
+    const sum = () => flock.colors.reduce((s, v) => s + v, 0);
+    const lit = sum();
+    let least = Infinity;
+    for (const k of [1, 2, 3, 4]) {
+      const t = FORMATIONS[k]!.start + 0.01;
+      const before = sum();
+      flock.seek(t, 0);
+      expect(sum()).toBeCloseTo(before, 3); // 押した瞬間は変わらない
+      for (let i = 0; i < 24; i++) {
+        flock.update(t, 0.05);
+        least = Math.min(least, sum() / lit);
+      }
+    }
+    expect(least).toBeGreaterThan(0.2);
+    for (let i = 0; i < 130; i++) flock.update(FORMATIONS[4]!.start + 0.01, 0.05);
+    const rest = createFlock(FORMATIONS[4]!.start + 0.01, 'mono', false).colors;
+    expect(sum()).toBeCloseTo(
+      rest.reduce((s, v) => s + v, 0),
+      1
+    );
   });
 
   it('シークの着地点では、前の演目からの移動をやり直さない', () => {

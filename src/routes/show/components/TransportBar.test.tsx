@@ -78,10 +78,10 @@ describe('<TransportBar>', () => {
     expect(button).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('shows pause icon while playing and reflects aria-pressed', () => {
+  it('says what the play button will do, without a second state that contradicts it', () => {
     render(<TransportBar {...defaults()} playing />);
-    const play = screen.getByRole('button', { name: /一時停止/ });
-    expect(play).toHaveAttribute('aria-pressed', 'true');
+    const play = screen.getByRole('button', { name: '一時停止 (Space)' });
+    expect(play).not.toHaveAttribute('aria-pressed');
   });
 
   it('shows play icon while paused (aria-label switches to 再生)', () => {
@@ -109,7 +109,9 @@ describe('<TransportBar>', () => {
 
     rerender(<TransportBar {...props} viewKind="icon" camera="drone" />);
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /視点を切り替える（いまは機体）/ }));
+    await userEvent.click(
+      screen.getByRole('button', { name: /視点を切り替える（いまは機体目線）/ })
+    );
     expect(props.onCameraCycle).toHaveBeenCalledTimes(1);
   });
 

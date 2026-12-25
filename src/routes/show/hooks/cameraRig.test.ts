@@ -235,6 +235,38 @@ describe('ドラッグの向き', () => {
   });
 });
 
+describe('動かせる範囲の端', () => {
+  const distance = (rig: ReturnType<typeof makeRig>) => {
+    const [x, y, z] = rig.pose.position;
+    return Math.hypot(x, y - LOOK_Y, z);
+  };
+
+  it.each([
+    [1440, 900],
+    [390, 844],
+    [3440, 600],
+  ])('%i×%i で、いちばん近づいたあとも、1 目盛り戻せばすぐ離れる', (w, h) => {
+    const rig = makeRig({ w, h });
+    for (let i = 0; i < 60; i++) rig.zoom(0.9, 'orbit');
+    run(rig, 3, 60);
+    const near = distance(rig);
+    rig.zoom(1.1, 'orbit');
+    run(rig, 3, 60);
+    expect(distance(rig)).toBeGreaterThan(near * 1.08);
+  });
+
+  it('一周する視点で上へ引き続けたあとも、下へ引けばすぐ上がる', () => {
+    const rig = makeRig();
+    run(rig, 1, 60, { mode: 'fly' });
+    for (let i = 0; i < 20; i++) rig.drag(0, -40, 'fly');
+    run(rig, 1, 60, { mode: 'fly' });
+    const low = rig.pose.position[1];
+    rig.drag(0, 40, 'fly');
+    run(rig, 1, 60, { mode: 'fly' });
+    expect(rig.pose.position[1]).toBeGreaterThan(low + 20);
+  });
+});
+
 describe('水面', () => {
   it('どれだけ下へ回しても、近づいても、海面の下に入らない', () => {
     const rig = makeRig();
@@ -383,6 +415,42 @@ describe('機体目線', () => {
     run(rig, 1, 60, riding);
     expect(rig.pose.dir[0]).not.toBeCloseTo(front[0]!, 1);
     run(rig, 1, 60, { ...riding, hostId: 8 });
+    rig.pose.dir.forEach((v, i) => expect(v).toBeCloseTo(front[i]!, 3));
+  });
+
+  it.each([
+    ['真上', 130, -1],
+    ['真下', 5, 1],
+  ])('編隊の中心の%sにいる機体からも、水平線を見られる', (_, y, pull) => {
+    const rig = makeRig({ instant: true });
+    const over = { ...riding, host: [0, y, 0.5] as const };
+    run(rig, 1, 60, over);
+    expect(Math.abs(rig.pose.dir[1])).toBeGreaterThan(0.95);
+    // 真上にいる機体は見下ろしているので、景色を下げて（上向きに）見上げる
+    for (let i = 0; i < 40; i++) rig.drag(0, -40 * pull, 'drone');
+    run(rig, 1, 60, over);
+    expect(rig.pose.dir[1] * -pull).toBeGreaterThan(0.9);
+  });
+
+  it('何周も見回したあとに戻しても、巻き戻るのは半周まで', () => {
+    const rig = makeRig({ instant: true });
+    run(rig, 1, 60, riding);
+    const front = [...rig.pose.dir];
+    for (let i = 0; i < 80; i++) {
+      rig.drag(120, 0, 'drone');
+      rig.update({ ...base, ...riding });
+    }
+    run(rig, 1, 60, riding);
+    rig.recenter();
+    let turned = 0;
+    let before = Math.atan2(rig.pose.dir[0], rig.pose.dir[2]);
+    for (let i = 0; i < 120; i++) {
+      rig.update({ ...base, ...riding });
+      const now = Math.atan2(rig.pose.dir[0], rig.pose.dir[2]);
+      turned += Math.abs(Math.atan2(Math.sin(now - before), Math.cos(now - before)));
+      before = now;
+    }
+    expect(turned).toBeLessThan(Math.PI + 0.01);
     rig.pose.dir.forEach((v, i) => expect(v).toBeCloseTo(front[i]!, 3));
   });
 

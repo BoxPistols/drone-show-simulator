@@ -24,7 +24,7 @@ export interface Stage {
   setSky: (key: SkyKey) => void;
   setQuality: (q: SceneQuality) => void;
   setLook: (look: StageLook) => void;
-  /** 群れの姿を写し取る。moved は前回から機体が動いた時間（秒）で、残像の記録に使う */
+  /** 群れの姿を写し取る。moved は前回から群れを進めた時間（秒）で、残像の記録に使う */
   sync: (pose: FlockPose, moved: number) => void;
   /** 乗っている機体（-1 なら無し）。カメラの位置にある灯は、本体の絵では消す */
   setHost: (index: number) => void;

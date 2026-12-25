@@ -30,9 +30,14 @@ export const PipList = memo(function PipList({
       )}
       {pips.length === 0 ? (
         <p className="set-hint">
-          {maxPips > 0
-            ? 'ほかの機体の目線を並べて見られます。上の「小窓に追加」か、Shift を押しながら機体をクリックします'
-            : '軽量モードを切ると、ほかの機体の目線を並べて見られます'}
+          {maxPips > 0 ? (
+            <>
+              上の「小窓に追加」で、ほかの機体の目線を並べて見られます
+              <span className="desktop-only">。Shift を押しながら機体をクリックしても足せます</span>
+            </>
+          ) : (
+            '軽量モードを切ると、ほかの機体の目線を並べて見られます'
+          )}
         </p>
       ) : (
         <ul className="set-pips" aria-label="小窓で見ている機体">

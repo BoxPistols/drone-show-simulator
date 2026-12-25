@@ -11,7 +11,7 @@ export const VIEWS: Readonly<
     hint: 'ドラッグで回転、ホイールか 2 本指で拡大',
   },
   drone: {
-    label: '機体',
+    label: '機体目線',
     icon: 'drone',
     hint: '選んだ機体からの眺め。ドラッグで見回し',
   },

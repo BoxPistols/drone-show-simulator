@@ -27,7 +27,8 @@ function fly(speed: number, dt: number, seconds: number, drone = 0) {
 describe('残像', () => {
   it('描画の回数が違っても、跡の数と間隔が同じ', () => {
     const base = fly(20, 1 / 60, 3.2);
-    for (const dt of [1 / 30, 1 / 120, 0.1, 0.2]) {
+    // 1.6 は、1 回で尾の長さ（0.96 秒）より長く進む場合。速い再生で描画の間隔が空くと起きる
+    for (const dt of [1 / 30, 1 / 120, 0.1, 0.2, 1.6]) {
       const other = fly(20, dt, 3.2);
       expect(other).toHaveLength(base.length);
       other.forEach((x, i) => expect(x).toBeCloseTo(base[i]!, 1));

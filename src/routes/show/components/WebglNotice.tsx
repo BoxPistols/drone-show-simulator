@@ -126,6 +126,13 @@ function guideFor(browser: BrowserKind, platform: PlatformKind): Guide {
   }
 }
 
+const UPDATE_STEP: Line = ['ブラウザと OS を最新にして、開き直す'];
+
+/** 途中で描画が止まったとき。設定は合っているので、読み込み直すだけで戻ることが多い */
+const LOST_GUIDE: Guide = {
+  steps: [['このページを読み込み直す'], ['直らなければ、ブラウザを完全に終了して開き直す']],
+};
+
 /** 「なぜ使えないのか」の見立てを 1 文で。ブラウザが返した状態から分ける */
 function causeText(kind: WebglFailureKind, platform: PlatformKind, browser: BrowserKind): string {
   const apple = platform === 'ios' || browser === 'safari';
@@ -142,6 +149,10 @@ function causeText(kind: WebglFailureKind, platform: PlatformKind, browser: Brow
       return platform === 'desktop'
         ? 'GPU を使えない状態です。ハードウェアアクセラレーションがオフ、ドライバが対応外、リモート環境などが考えられます。'
         : '端末のグラフィック機能を使えない状態です。ブラウザや OS が古い可能性があります。';
+    case 'webgl2-missing':
+      return '3D の表示に必要な WebGL 2 を使えません。ブラウザや OS、グラフィックのドライバが古い可能性があります。';
+    case 'lost':
+      return 'グラフィックの処理が途中で止まり、戻りませんでした。ほかのタブやアプリが重いときにも起こります。';
   }
 }
 
@@ -239,7 +250,9 @@ export function WebglNotice({ failure, userAgent, maxTouchPoints }: Props) {
   const browser = detectBrowser(ua);
   const platform = detectPlatform(ua, maxTouchPoints ?? nav?.maxTouchPoints ?? 0);
   const apple = platform === 'ios' || browser === 'safari';
-  const guide = guideFor(browser, platform);
+  const lost = failure.kind === 'lost';
+  const guide = lost ? LOST_GUIDE : guideFor(browser, platform);
+  const steps = failure.kind === 'webgl2-missing' ? [UPDATE_STEP, ...guide.steps] : guide.steps;
 
   return (
     <dialog
@@ -258,7 +271,9 @@ export function WebglNotice({ failure, userAgent, maxTouchPoints }: Props) {
           <CubeOffIcon />
         </span>
         <div>
-          <h2 id="webgl-notice-title">3D 表示を利用できません</h2>
+          <h2 id="webgl-notice-title">
+            {lost ? '3D の表示が止まりました' : '3D 表示を利用できません'}
+          </h2>
           <p className="webgl-notice-lead">
             再生の操作や演目の情報は、このままお使いいただけます。
           </p>
@@ -278,7 +293,7 @@ export function WebglNotice({ failure, userAgent, maxTouchPoints }: Props) {
         <div>
           <h3>直し方</h3>
           <ol className="webgl-notice-steps">
-            {guide.steps.map((line, i) => (
+            {steps.map((line, i) => (
               <li key={i}>{renderLine(line)}</li>
             ))}
           </ol>
@@ -286,14 +301,16 @@ export function WebglNotice({ failure, userAgent, maxTouchPoints }: Props) {
         </div>
       </section>
 
-      <section className="webgl-notice-row">
-        <ShieldIcon />
-        <div>
-          <h3>有効にしても安全です</h3>
-          <p>{SAFETY}</p>
-          {apple && <p>{SAFETY_LOCKDOWN}</p>}
-        </div>
-      </section>
+      {!lost && (
+        <section className="webgl-notice-row">
+          <ShieldIcon />
+          <div>
+            <h3>有効にしても安全です</h3>
+            <p>{SAFETY}</p>
+            {apple && <p>{SAFETY_LOCKDOWN}</p>}
+          </div>
+        </section>
+      )}
 
       <details className="webgl-notice-tech">
         <summary>技術的な情報</summary>

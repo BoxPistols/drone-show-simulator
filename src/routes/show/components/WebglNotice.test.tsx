@@ -113,6 +113,33 @@ describe('<WebglNotice>', () => {
     expect(screen.getByText(/アドレスバー左の「ぁあ」/)).toBeInTheDocument();
   });
 
+  it('puts an update first when only WebGL 1 is available', () => {
+    render(
+      <WebglNotice
+        failure={{ kind: 'webgl2-missing', detail: '' }}
+        userAgent={UA.chrome}
+        maxTouchPoints={0}
+      />
+    );
+    expect(screen.getByText(/WebGL 2 を使えません/)).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('最新にして');
+    expect(screen.getByText('chrome://settings/system')).toBeInTheDocument();
+  });
+
+  it('asks for a reload, not for settings, when the drawing stopped midway', () => {
+    render(
+      <WebglNotice
+        failure={{ kind: 'lost', detail: '' }}
+        userAgent={UA.chrome}
+        maxTouchPoints={0}
+      />
+    );
+    expect(screen.getByRole('dialog', { name: '3D の表示が止まりました' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('読み込み直す');
+    expect(screen.queryByText('chrome://settings/system')).not.toBeInTheDocument();
+    expect(screen.queryByText('有効にしても安全です')).not.toBeInTheDocument();
+  });
+
   it('keeps keys pressed inside the dialog from reaching page shortcuts', () => {
     const seen: string[] = [];
     const onKey = (e: KeyboardEvent) => seen.push(e.key);

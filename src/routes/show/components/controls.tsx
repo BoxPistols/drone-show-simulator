@@ -6,11 +6,13 @@ interface SwitchProps {
   /** 押すと何が変わるかを 1 行で */
   hint?: string;
   on: boolean;
+  /** いまは効かないとき true。理由を hint に書く */
+  disabled?: boolean;
   onToggle: () => void;
 }
 
 /** 入 / 切。行のどこを押しても切り替わる */
-export function Switch({ label, hint, on, onToggle }: SwitchProps) {
+export function Switch({ label, hint, on, disabled, onToggle }: SwitchProps) {
   const id = useId();
   return (
     <button
@@ -18,9 +20,11 @@ export function Switch({ label, hint, on, onToggle }: SwitchProps) {
       role="switch"
       className="set-switch"
       aria-checked={on}
+      // disabled にするとキーで届かず、効かない理由を読めないので、aria-disabled にする
+      aria-disabled={disabled}
       aria-labelledby={`${id}-label`}
       aria-describedby={hint ? `${id}-hint` : undefined}
-      onClick={onToggle}
+      onClick={disabled ? undefined : onToggle}
     >
       <span className="set-switch-text">
         <span id={`${id}-label`}>{label}</span>

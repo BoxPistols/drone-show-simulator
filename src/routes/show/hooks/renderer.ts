@@ -30,6 +30,13 @@ export function createRenderer(): THREE.WebGLRenderer | WebglFailure {
     // 材料は自分で sRGB を書く（scene/glsl.ts）ので、three の色変換は使わない。小窓の描画先と同じ設定にそろえ、
     // 本体と小窓で同じシェーダーを使い回す（既定のままだと、小窓を開いたときに全部をもう一度作る）
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    // three 0.160 は WebGL 2 を使えないと WebGL 1 で作るが、舞台のシェーダーは WebGL 2 でしか動かない
+    if (!renderer.capabilities.isWebGL2) {
+      renderer.dispose();
+      renderer.forceContextLoss();
+      console.warn('useDroneShow: WebGL 2 is not available; chrome-only mode');
+      return { kind: 'webgl2-missing', detail: '' };
+    }
     return renderer;
   } catch (err) {
     const failure = diagnoseWebglFailure(typeof WebGLRenderingContext !== 'undefined', reason);

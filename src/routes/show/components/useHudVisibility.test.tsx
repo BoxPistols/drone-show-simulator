@@ -13,9 +13,11 @@ function Page({ hold = false }: { hold?: boolean }) {
   return (
     <>
       <div ref={rootRef} data-testid="page" data-hud={hud.mode}>
-        <button type="button" onClick={onPlay}>
-          再生
-        </button>
+        <div className="show-bar">
+          <button type="button" onClick={onPlay}>
+            再生
+          </button>
+        </div>
         <div role="dialog" aria-label="設定">
           <input type="range" aria-label="音量" />
         </div>
@@ -133,7 +135,7 @@ describe('useHudVisibility', () => {
     expect(onPlay).toHaveBeenCalledTimes(1);
   });
 
-  it('the h key hides on purpose: the mouse does not bring it back, Tab and touch do', () => {
+  it('the h key hides on purpose: moving the mouse does not bring it back, Tab and touch do', () => {
     render(<Page />);
     act(() => hud.toggle());
     expect(mode()).toBe('off');
@@ -145,6 +147,40 @@ describe('useHudVisibility', () => {
     act(() => hud.toggle());
     fireEvent.pointerDown(window, { pointerType: 'touch' });
     expect(mode()).toBe('shown');
+  });
+
+  it('after hiding on purpose, a click brings it back without pressing anything; a drag does not', () => {
+    render(<Page />);
+    const play = screen.getByRole('button', { name: '再生' });
+    act(() => hud.toggle());
+    fireEvent.pointerDown(window, { pointerType: 'mouse', button: 0, screenX: 10, screenY: 10 });
+    fireEvent.pointerUp(window, { pointerType: 'mouse', screenX: 90, screenY: 10 });
+    expect(mode()).toBe('off');
+    fireEvent.pointerDown(play, { pointerType: 'mouse', button: 0, screenX: 10, screenY: 10 });
+    expect(mode()).toBe('off');
+    expect(hud.isWakeTap()).toBe(true); // 舞台を押しても、機体には乗らない
+    fireEvent.pointerUp(play, { pointerType: 'mouse', screenX: 11, screenY: 10 });
+    fireEvent.click(play, { detail: 1 });
+    expect(mode()).toBe('shown');
+    expect(onPlay).not.toHaveBeenCalled();
+  });
+
+  it('stays while the mouse rests on a control, and counts again after it leaves', () => {
+    render(<Page />);
+    const play = screen.getByRole('button', { name: '再生' });
+    fireEvent.pointerOver(play, { pointerType: 'mouse' });
+    wait(HUD_IDLE_MS * 3);
+    expect(mode()).toBe('shown');
+    fireEvent.pointerOver(screen.getByTestId('page'), { pointerType: 'mouse' });
+    wait(HUD_IDLE_MS - 1);
+    expect(mode()).toBe('shown');
+    wait(1);
+    expect(mode()).toBe('idle');
+    // 指には「乗せる」が無い
+    fireEvent.pointerOver(play, { pointerType: 'touch' });
+    fireEvent.wheel(window);
+    wait(HUD_IDLE_MS);
+    expect(mode()).toBe('idle');
   });
 
   it('system shortcuts and lone modifier keys do not bring it back', () => {

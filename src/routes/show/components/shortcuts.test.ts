@@ -45,14 +45,29 @@ describe('shortcutFor', () => {
   });
 
   it.each([
-    '<button>再生</button>',
+    '<button>次の演目 (→)</button>',
     '<a href="/fleet">機体</a>',
     '<button role="switch" aria-checked="false">残像</button>',
+    '<input type="checkbox" />',
+  ])('leaves only Space and Enter to a focused button or link: %s', (html) => {
+    const target = el(html);
+    expect(focusKind(target)).toBe('press');
+    expect(press(' ', { target })).toBeNull();
+    expect(press('Enter', { target })).toBeNull();
+    // 名前に「(→)」と書いてあるボタンの上でも、→ が効く
+    expect(press('ArrowRight', { target })).toBe('nextAct');
+    expect(press('ArrowLeft', { target })).toBe('prevAct');
+    expect(press('m', { target })).toBe('music');
+  });
+
+  it.each([
     '<input type="radio" />',
     '<input type="range" />',
-  ])('leaves Space and the arrows to a focused widget: %s', (html) => {
+    '<button role="menuitemradio" aria-checked="true">熊</button>',
+    '<button role="tab">一覧</button>',
+  ])('leaves Space and the arrows to a focused part that moves with them: %s', (html) => {
     const target = el(html);
-    expect(focusKind(target)).toBe('widget');
+    expect(focusKind(target)).toBe('move');
     for (const key of [' ', 'Enter', 'ArrowLeft', 'ArrowRight']) {
       expect(press(key, { target })).toBeNull();
     }

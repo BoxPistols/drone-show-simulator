@@ -60,6 +60,8 @@ export function listenPointer(el: HTMLElement, on: PointerHandlers): PointerInpu
   };
 
   const down = (e: PointerEvent) => {
+    // マウスは左のボタンだけで動かす（右のボタンはブラウザのメニューを開く）
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       const now = performance.now();
@@ -101,9 +103,21 @@ export function listenPointer(el: HTMLElement, on: PointerHandlers): PointerInpu
     }
     if (tapped) on.onTap({ x: e.clientX, y: e.clientY, pointerType, shiftKey: e.shiftKey });
   };
+  /** 押している指とボタンを、すべて離したことにする */
+  const release = () => {
+    pointers.clear();
+    first = null;
+    held = false;
+    el.style.cursor = 'grab';
+  };
   const move = (e: PointerEvent) => {
     const p = pointers.get(e.pointerId);
     if (!p) return;
+    // 窓の外やメニューの上で離すと pointerup が届かない。ボタンが押されていなければ、離したものとして片付ける
+    if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+      release();
+      return;
+    }
     p.x = e.clientX;
     p.y = e.clientY;
     if (first) first.move = Math.max(first.move, Math.hypot(p.x - first.x, p.y - first.y));
@@ -135,6 +149,7 @@ export function listenPointer(el: HTMLElement, on: PointerHandlers): PointerInpu
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', up);
   window.addEventListener('pointermove', move);
+  window.addEventListener('blur', release);
   el.addEventListener('wheel', wheel, { passive: false });
   el.addEventListener('pointermove', hoverMove);
   el.addEventListener('pointerleave', leave);
@@ -159,6 +174,7 @@ export function listenPointer(el: HTMLElement, on: PointerHandlers): PointerInpu
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       window.removeEventListener('pointermove', move);
+      window.removeEventListener('blur', release);
       el.removeEventListener('wheel', wheel);
       el.removeEventListener('pointermove', hoverMove);
       el.removeEventListener('pointerleave', leave);

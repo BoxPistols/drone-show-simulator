@@ -6,15 +6,18 @@ interface Props {
   onClose: () => void;
 }
 
-const STAGE: ReadonlyArray<readonly [string, string]> = [
+/** 操作・何が起きるか・キーボードとマウスのある端末だけの操作か */
+type Row = readonly [key: string, desc: string, desktop?: boolean];
+
+const STAGE: readonly Row[] = [
   ['ドラッグ', '見る向きを変える'],
   ['ホイール・2 本の指', '近づく / 離れる'],
   ['機体を押す', 'その機体に乗る'],
-  ['Shift ＋ クリック', 'その機体を小窓に足す'],
+  ['Shift ＋ クリック', 'その機体を小窓に足す', true],
   ['空いた所を 2 回押す', '演目の正面へ戻る'],
 ];
 
-const KEYS: ReadonlyArray<readonly [string, string]> = [
+const KEYS: readonly Row[] = [
   ['Space', '再生 / 一時停止'],
   ['← →', '前 / 次の演目'],
   ['1 〜 9', 'その番号の演目へ'],
@@ -33,11 +36,11 @@ const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['?', 'この一覧'],
 ];
 
-function Rows({ rows }: { rows: ReadonlyArray<readonly [string, string]> }) {
+function Rows({ rows }: { rows: readonly Row[] }) {
   return (
     <dl className="help-rows">
-      {rows.map(([key, desc]) => (
-        <div key={key}>
+      {rows.map(([key, desc, desktop]) => (
+        <div key={key} className={desktop ? 'desktop-only' : undefined}>
           <dt>{key}</dt>
           <dd>{desc}</dd>
         </div>
@@ -107,8 +110,10 @@ export const KeyboardHints = memo(function KeyboardHints({ open, onClose }: Prop
         </div>
         <h3>舞台</h3>
         <Rows rows={STAGE} />
-        <h3>キーボード</h3>
-        <Rows rows={KEYS} />
+        <section className="desktop-only">
+          <h3>キーボード</h3>
+          <Rows rows={KEYS} />
+        </section>
       </div>
     </dialog>
   );

@@ -11,10 +11,15 @@ interface Init {
   y?: number;
   type?: string;
   shift?: boolean;
+  /** 押したボタンの番号（0 が左）と、押されているボタン（1 が左） */
+  button?: number;
+  buttons?: number;
 }
 
-function fire(name: string, { id = 1, x = 0, y = 0, type = 'mouse', shift = false }: Init = {}) {
-  const e = new MouseEvent(name, { clientX: x, clientY: y, shiftKey: shift, bubbles: true });
+function fire(name: string, init: Init = {}) {
+  const { id = 1, x = 0, y = 0, type = 'mouse', shift = false, button = 0, buttons = 1 } = init;
+  const at = { clientX: x, clientY: y, shiftKey: shift, button, buttons };
+  const e = new MouseEvent(name, { ...at, bubbles: true });
   Object.defineProperty(e, 'pointerId', { value: id });
   Object.defineProperty(e, 'pointerType', { value: type });
   el.dispatchEvent(e);
@@ -89,6 +94,28 @@ describe('listenPointer', () => {
     expect(input.hover).toBeNull();
     fire('pointermove', { x: 10, y: 20, type: 'touch' });
     expect(input.hover).toBeNull();
+  });
+
+  it('マウスは左のボタンだけで動かす', () => {
+    fire('pointerdown', { button: 2, buttons: 2 });
+    fire('pointermove', { x: 50, buttons: 2 });
+    fire('pointerup', { x: 50, button: 2, buttons: 0 });
+    expect(input.pressed).toBe(false);
+    expect(on.onDrag).not.toHaveBeenCalled();
+    expect(on.onTap).not.toHaveBeenCalled();
+  });
+
+  it('離した知らせが届かなくても、つかんだままにしない', () => {
+    fire('pointerdown', { x: 0 });
+    fire('pointermove', { x: 50, buttons: 0 });
+    expect(input.held).toBe(false);
+    fire('pointermove', { x: 90, buttons: 0 });
+    expect(on.onDrag).not.toHaveBeenCalled();
+    expect(el.style.cursor).toBe('grab');
+    // 指の操作中に別のアプリへ移ったとき
+    fire('pointerdown', { type: 'touch' });
+    window.dispatchEvent(new Event('blur'));
+    expect(input.pressed).toBe(false);
   });
 
   it('片付けたあとは何も知らせない', () => {

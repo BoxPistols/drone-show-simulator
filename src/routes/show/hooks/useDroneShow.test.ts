@@ -17,6 +17,8 @@ const setSize = vi.fn();
 const setPixelRatio = vi.fn();
 const forceContextLoss = vi.fn();
 const compile = vi.fn();
+/** WebGL の context が失われているか */
+let lost = false;
 /** シェーダーの準備が終わっているか */
 let compiled = true;
 /** 描画の呼び出しを数えるだけの renderer */
@@ -33,6 +35,7 @@ function fakeRenderer(): THREE.WebGLRenderer {
     domElement: document.createElement('canvas'),
     ...Object.fromEntries(unused.map((m) => [m, vi.fn()])),
     info: { programs: [{ isReady: () => true }, { isReady: () => compiled }] },
+    getContext: () => ({ isContextLost: () => lost }),
     compile,
     render,
     setSize,
@@ -84,6 +87,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
   vi.mocked(createRenderer).mockReset().mockReturnValue(fakeRenderer());
   compiled = true;
+  lost = false;
   sky = document.createElement('div');
   sky.id = 'stars-bg';
   document.body.appendChild(sky);
@@ -174,6 +178,24 @@ describe('いつ描くか', () => {
     expect(render).toHaveBeenCalledTimes(1);
   });
 
+  it('失われた context が 4 秒たっても戻らなければ知らせ、戻ったら取り消す', () => {
+    const { root, on } = mount();
+    const canvas = root.querySelector('canvas')!;
+    const tell = (name: string) => canvas.dispatchEvent(new Event(name));
+    tell('webglcontextlost');
+    run(2);
+    tell('webglcontextrestored');
+    run(5);
+    expect(on.onUnavailable).not.toHaveBeenCalled(); // すぐ戻れば黙っている
+    tell('webglcontextlost');
+    run(10);
+    expect(on.onUnavailable.mock.calls).toEqual([[{ kind: 'lost', detail: '' }]]);
+    expect(canvas).not.toBeVisible(); // 失われた canvas は灰色に塗られるので、見せない
+    tell('webglcontextrestored');
+    expect(on.onUnavailable).toHaveBeenLastCalledWith(null);
+    expect(canvas.style.visibility).toBe('');
+  });
+
   it('一周する視点は、一時停止中も描き続ける', () => {
     mount({ playing: false, camera: 'fly' });
     run(4);
@@ -206,6 +228,17 @@ describe('画像の保存', () => {
     expect(seen).toEqual([false, true]);
     expect(shifts().at(-1)).toMatchObject({ offsetX: 170, offsetY: 40 });
     render.mockReset();
+  });
+});
+
+describe('画像を保存できないとき', () => {
+  it('context が失われている間は、空の絵を渡さずに null を返す', () => {
+    const { handleRef, root } = mount({ playing: false });
+    root.querySelector('canvas')!.toDataURL = () => 'data:image/png;base64,';
+    lost = true;
+    expect(handleRef.current!.capture()).toBeNull();
+    lost = false;
+    expect(handleRef.current!.capture()).not.toBeNull();
   });
 });
 

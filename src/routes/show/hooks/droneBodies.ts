@@ -11,9 +11,14 @@ import { TO_SCREEN } from '../scene/glsl';
  * 寸法は見た目。市販の演出用の機体は差し渡し 0.3〜0.5m ほど
  */
 
-/** 形を付ける機体の数と、付ける範囲（m）。これより遠いと数画素にしかならない */
+/**
+ * 形を付ける機体の数と、付ける範囲（m）。編隊の中では 45m 以内に 100 機前後いるので、たいてい数の上限が先に来る。
+ * 境目の機体は画面で 20〜35 画素あり、急に出し入れすると目に付くので、手前から大きさを 0 まで縮めていく
+ */
 const MAX_BODIES = 20;
 const RANGE = 45;
+/** 縮め始める距離（形を付ける範囲の端を 1 とする。見た目） */
+const SHRINK_FROM = 0.75;
 /** 中心から回転翼の軸までの長さ（m）と、羽根の半径（m） */
 const ARM = 0.2;
 const ROTOR = 0.115;
@@ -150,7 +155,10 @@ export function createDroneBodies(): DroneBodies {
   for (const mesh of [frames, rotors]) mesh.frustumCulled = false;
 
   const at = new THREE.Matrix4();
-  /** 近い順の番号と、距離の 2 乗 */
+  const place = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  const upright = new THREE.Quaternion();
+  /** 近い順の番号と、距離の 2 乗。形を付ける数より 1 機多く調べ、最後の 1 機の距離を範囲の端にする */
   const near: number[] = [];
   const far2: number[] = [];
 
@@ -169,8 +177,8 @@ export function createDroneBodies(): DroneBodies {
         const z = positions[i * 3 + 2]! - camera.z;
         const d2 = x * x + y * y + z * z;
         if (d2 > RANGE * RANGE) continue;
-        if (near.length === MAX_BODIES) {
-          if (d2 >= far2[MAX_BODIES - 1]!) continue;
+        if (near.length > MAX_BODIES) {
+          if (d2 >= far2[MAX_BODIES]!) continue;
           near.pop();
           far2.pop();
         }
@@ -179,8 +187,11 @@ export function createDroneBodies(): DroneBodies {
         near.splice(k, 0, i);
         far2.splice(k, 0, d2);
       }
+      const edge = near.length > MAX_BODIES ? Math.sqrt(far2[MAX_BODIES]!) : RANGE;
+      near.length = Math.min(near.length, MAX_BODIES);
       near.forEach((i, k) => {
-        at.makeTranslation(positions[i * 3]!, positions[i * 3 + 1]!, positions[i * 3 + 2]!);
+        const scale = 1 - THREE.MathUtils.smoothstep(Math.sqrt(far2[k]!), SHRINK_FROM * edge, edge);
+        at.compose(place.fromArray(positions, i * 3), upright, size.setScalar(scale));
         frames.setMatrixAt(k, at);
         frames.instanceColor!.setXYZ(k, colors[i * 3]!, colors[i * 3 + 1]!, colors[i * 3 + 2]!);
       });

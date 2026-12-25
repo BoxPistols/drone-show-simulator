@@ -12,6 +12,7 @@ import { fileStamp } from '~/hooks/download';
 import { useLatestRef } from '~/hooks/useLatestRef';
 import { usePersistedState } from '~/hooks/usePersistedState';
 import { useToast } from '~/hooks/useToast';
+import { droneIdFromIndex } from '~/lib/droneId';
 import { DRONE_COUNT, FORMATIONS, TOTAL_TIME } from '~/lib/formations';
 import type { PaletteKey, SkyKey } from '~/types/formations';
 import type { WebglFailure } from './browser';
@@ -34,7 +35,7 @@ import { useAmbientMusic } from './hooks/useAmbientMusic';
 import { type ShowHandle, useDroneShow } from './hooks/useDroneShow';
 import { MAX_PIPS, maxPipsFor, pipLayout, pipLevel } from './pip';
 import { nextCameraMode } from './pov';
-import { isPrefs, prefsReducer, withDefaults } from './prefs';
+import { isPrefs, PREFS_VERSION, prefsReducer, type SavedPrefs, withDefaults } from './prefs';
 import {
   type CameraMode,
   DEFAULT_PREFS,
@@ -54,6 +55,26 @@ import './show.css';
 const NO_PIPS: readonly PipView[] = [];
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
+const PREFS_KEY = 'astra-flock-prefs';
+/** 一度だけ出す案内のうち、もう出したもの */
+interface Told {
+  /** 舞台の触り方 */
+  stage?: boolean;
+  /** 機体に乗ったときの、戻り方 */
+  ride?: boolean;
+}
+const isTold = (v: unknown): v is Told => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** 「動きを減らす」設定の人が初めて開いたときは、自動の回転を切っておく。自分で入れたら、その設定を保つ */
+function startsStill(): boolean {
+  if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+  try {
+    return localStorage.getItem(PREFS_KEY) === null;
+  } catch {
+    return true;
+  }
+}
+
 export function ShowPage() {
   const rootRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
@@ -66,25 +87,37 @@ export function ShowPage() {
   const { show: showToast } = useToast();
 
   // ---- 設定（URL > 保存した値 > 既定） ----
-  const [persistedPrefs, setPersistedPrefs] = usePersistedState<ShowPrefs>(
-    'astra-flock-prefs',
+  const [persistedPrefs, setPersistedPrefs] = usePersistedState<SavedPrefs>(
+    PREFS_KEY,
     DEFAULT_PREFS,
     isPrefs
   );
+  const [saved] = useState<ShowPrefs>(() => {
+    const p = withDefaults(persistedPrefs);
+    return {
+      ...p,
+      rotate: p.rotate && !startsStill(),
+      // 乗っていた機体までは保存しないので、機体目線では始めない（知らない機体に乗ってしまう）
+      camera: p.camera === 'drone' ? 'orbit' : p.camera,
+    };
+  });
   const [initial] = useState<ShowPrefs>(() => {
     const sp = parseFloat(searchParams.get('speed') ?? '');
     const speedFromUrl: SpeedStep | null = Number.isFinite(sp) && sp > 0 ? nearestSpeed(sp) : null;
     return {
-      ...withDefaults(persistedPrefs),
+      ...saved,
       ...(speedFromUrl !== null ? { speed: speedFromUrl } : {}),
       ...(urlView.pov !== null ? { camera: 'drone' as const } : {}),
     };
   });
   const [prefs, dispatch] = useReducer(prefsReducer, initial);
   const prefsRef = useLatestRef(prefs);
+  /** 利用者が速さを選んだか。選ぶまでは、URL（?speed=）の速さを保存しない */
+  const speedChosen = useRef(false);
   useEffect(() => {
-    setPersistedPrefs(prefs);
-  }, [prefs, setPersistedPrefs]);
+    const speed = speedChosen.current ? prefs.speed : saved.speed;
+    setPersistedPrefs({ ...prefs, speed, v: PREFS_VERSION });
+  }, [prefs, saved, setPersistedPrefs]);
   /** 操作が無いとき、操作欄を自動で隠すか */
   const [autoHide, setAutoHide] = usePersistedState('astra-flock-hud-autohide', true, isBool);
 
@@ -158,7 +191,7 @@ export function ShowPage() {
       openerRef.current = null;
       if (!toldHowToShow.current) {
         toldHowToShow.current = true;
-        showToast('H キーかタップで操作欄が戻ります');
+        showToast('画面を押すか H キーで、操作欄が戻ります');
       }
     }
     toggleHudMode();
@@ -236,15 +269,30 @@ export function ShowPage() {
     setAutoLite(true);
     showToast('描画が重いため、今回の表示だけ軽量モードにしました（設定で戻せます）');
   }, [showToast]);
-  const onUnavailable = useCallback((failure: WebglFailure) => setWebglFailure(failure), []);
+  // ---- 一度だけ出す案内 ----
+  const [told, setTold] = usePersistedState<Told>('astra-flock-told', {}, isTold);
+  const toldRef = useLatestRef(told);
+  useEffect(() => {
+    // 舞台が見えてから。ほかの知らせが出る開き方（機体の指定）では譲り、次に開いたときに出す
+    if (!stageDrawn || toldRef.current.stage) return;
+    if (urlView.pov !== null || urlView.invalidPov !== null) return;
+    setTold((t) => ({ ...t, stage: true }));
+    showToast('機体を押すとその目線に、ドラッグで向きが変わります');
+  }, [stageDrawn, urlView, setTold, showToast, toldRef]);
   const onPickDrone = useCallback(
     (index: number, { add }: { add: boolean }) => {
       // 消えていた操作欄を呼び戻すためのタップで、機体に乗ってしまわないようにする
       if (isWakeTap()) return;
-      if (add) addPip(index);
-      else ride(index);
+      if (add) {
+        addPip(index);
+        return;
+      }
+      ride(index);
+      if (toldRef.current.ride) return;
+      setTold((t) => ({ ...t, ride: true }));
+      showToast(`${droneIdFromIndex(index)} の目線です。× で観客席に戻ります`);
     },
-    [addPip, isWakeTap, ride]
+    [addPip, isWakeTap, ride, setTold, showToast, toldRef]
   );
   const showOptions = {
     stateRef,
@@ -252,7 +300,7 @@ export function ShowPage() {
     onFormationChange: setFormationIndex,
     onHudTick,
     onAutoLite,
-    onUnavailable,
+    onUnavailable: setWebglFailure,
     onPickDrone,
     onPipLevel: setPipBudgetLevel,
     onPipCoords: pipCoords.set,
@@ -274,13 +322,6 @@ export function ShowPage() {
     dispatch({ type: 'toggle', key: 'music' });
   }, [music, prefsRef]);
 
-  // 動きを減らす設定の人には、自動の回転を切る（設定で入れ直せる）
-  useEffect(() => {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      dispatch({ type: 'set', key: 'rotate', value: false });
-    }
-  }, []);
-
   // ---- 操作 ----
   const seek = useCallback(
     (i: number) => {
@@ -298,7 +339,10 @@ export function ShowPage() {
   const onPrev = useCallback(() => seek(stateRef.current.formationIndex - 1), [seek]);
   const onNext = useCallback(() => seek(stateRef.current.formationIndex + 1), [seek]);
   const togglePlay = useCallback(() => setPlaying((p) => !p), []);
-  const setSpeed = useCallback((value: SpeedStep) => dispatch({ type: 'speed', value }), []);
+  const setSpeed = useCallback((value: SpeedStep) => {
+    speedChosen.current = true;
+    dispatch({ type: 'speed', value });
+  }, []);
   const changeSpeed = useCallback(
     (dir: 1 | -1) => {
       const value = SPEED_STEPS[SPEED_STEPS.indexOf(prefsRef.current.speed) + dir];
@@ -312,7 +356,7 @@ export function ShowPage() {
   const saveImage = useCallback(() => {
     const url = handleRef.current?.capture();
     if (!url) {
-      showToast('この環境では画像を保存できません');
+      showToast('画像を保存できませんでした');
       return;
     }
     const a = document.createElement('a');

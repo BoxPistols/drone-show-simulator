@@ -20,18 +20,24 @@ function setup() {
   };
   const pips = createPipRenderer(renderer as unknown as THREE.WebGLRenderer);
   const drawn: { y: number; height: number }[] = [];
-  const update = (interval: number, all = false) => {
+  /** 最後に描いた小窓の向き */
+  const facing = new THREE.Vector3();
+  const update = (interval: number, all = false, dt = 1 / 60, positions = targets) => {
     drawn.length = 0;
     pips.update({
-      positions: targets,
+      positions,
       center,
       interval,
       all,
-      draw: (camera, height) => drawn.push({ y: camera.position.y, height }),
+      dt,
+      draw: (camera, height) => {
+        drawn.push({ y: camera.position.y, height });
+        facing.copy(camera.getWorldDirection(facing));
+      },
     });
     return drawn.length;
   };
-  return { renderer, pips, update, drawn };
+  return { renderer, pips, update, drawn, facing };
 }
 
 describe('小窓の描画', () => {
@@ -61,6 +67,25 @@ describe('小窓の描画', () => {
     expect(update(3)).toBe(3); // 追加した直後
     expect([update(3), update(3), update(3)]).toEqual([1, 1, 1]);
     expect(update(3, true)).toBe(3);
+  });
+
+  it('編隊の中心のそばを通っても、向きは一瞬で裏返らない。止まっているときは、すぐ目標へ向く', () => {
+    const { pips, update, facing } = setup();
+    pips.sync([{ ...views[0]!, index: 0 }], 1, 1);
+    /** 中心から x（m）だけ横にいる機体の向きの x 成分 */
+    const at = (x: number, dt: number) => {
+      update(1, false, dt, new Float32Array([x, 60, 0.5]));
+      return facing.x;
+    };
+    expect(at(-3, 1 / 60)).toBeGreaterThan(0.9); // 開いた直後は、すぐ中心へ向く
+    const from = facing.clone();
+    at(3, 1 / 60);
+    expect(from.angleTo(facing)).toBeCloseTo((2 * Math.PI) / 3 / 60, 3);
+    for (let i = 0; i < 120; i++) at(3, 1 / 60);
+    expect(facing.x).toBeLessThan(-0.9);
+    at(0, 1 / 60); // 真ん中（1m 以内）では前の向きのまま
+    expect(facing.x).toBeLessThan(-0.9);
+    expect(at(-3, Infinity)).toBeGreaterThan(0.9);
   });
 
   it('描き終えたら、描画先を画面に戻す', () => {

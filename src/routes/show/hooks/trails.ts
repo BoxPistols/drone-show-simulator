@@ -6,7 +6,8 @@ import { LIGHT_BLENDING, ROOT_TO_SCREEN, type PointScale } from './droneLights';
  * 残像。機体の通った跡を、丸い光の列で残して消していく。
  *
  * 描画のたびではなく、決まった間隔（STEP）ごとの位置を記録する。描画の間隔がそれより長いときは
- * 前後の位置の間を埋めるので、端末の速さで尾の長さが変わらない。止まっている機体は跡を残さない
+ * 前後の位置の間を埋めるので、端末の速さで尾の長さが変わらない。止まっている機体は跡を残さない。
+ * 時間は、群れを進めた時間（1 倍より速い再生では、その倍率を掛けたもの）で数える。10 倍の速さでも尾の形は変わらない
  */
 
 /** 残す位置の数と、その間隔（秒）。掛けた 0.96 秒が尾の長さになる */
@@ -59,7 +60,7 @@ void main() {
 export interface Trails {
   readonly points: THREE.Points;
   /**
-   * 機体が elapsed 秒かけて、前回の位置から positions へ動いたことを記録する。
+   * 機体が elapsed 秒（群れを進めた時間）かけて、前回の位置から positions へ動いたことを記録する。
    * skip は乗っている機体（-1 なら無し）。自分の跡はカメラのすぐ後ろに並んで視界をふさぐので残さない
    */
   record: (positions: Float32Array, colors: Float32Array, elapsed: number, skip: number) => void;
@@ -112,7 +113,9 @@ export function createTrails(): Trails {
       if (elapsed <= 0) return;
       const from = clock;
       clock += elapsed / STEP;
-      for (let k = Math.floor(from) + 1; k <= clock; k++) {
+      // 1 回に尾の長さより長く進んだら、消える分は書かない
+      const first = Math.max(Math.floor(from) + 1, Math.floor(clock) - SLOTS + 1);
+      for (let k = first; k <= clock; k++) {
         const f = (k - from) / (clock - from);
         const base = (k % SLOTS) * n;
         for (let o = 0; o < n; o += 3) {

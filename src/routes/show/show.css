@@ -899,6 +899,13 @@
   font-weight: 600;
 }
 
+/* キーボードとマウスでする操作の説明は、指の端末では出さない（運航の .ef-hint と同じ条件） */
+@media (hover: none) and (pointer: coarse) {
+  .show-page .desktop-only {
+    display: none;
+  }
+}
+
 /* 入 / 切 */
 .show-page .set-switch {
   display: flex;
@@ -942,6 +949,21 @@
 .show-page .set-switch[aria-checked='true'] .set-switch-track::before {
   background: var(--accent-ink);
   transform: translateX(18px);
+}
+
+/* 軽量モードで効かないとき。枠だけを薄く残し、文字は読める濃さのままにする */
+.show-page .set-switch[aria-disabled='true'] {
+  cursor: default;
+}
+.show-page .set-switch[aria-disabled='true'] .set-switch-text > :first-child {
+  color: var(--text-2);
+}
+.show-page .set-switch[aria-disabled='true'] .set-switch-track {
+  border-color: var(--line);
+  background: none;
+}
+.show-page .set-switch[aria-disabled='true'] .set-switch-track::before {
+  background: var(--line-strong);
 }
 
 .show-page .set-slider {
