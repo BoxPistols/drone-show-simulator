@@ -1,47 +1,40 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ToastContext, type ToastApi } from './toastContext';
 
-interface ToastEntry {
-  id: number;
-  msg: string;
-}
-
 interface Props {
   children: ReactNode;
-  /** 消えるまでの時間（ミリ秒）。1 行の知らせを読み切れる長さにする */
+  /** 消えるまでの時間（ミリ秒）。決めなければ、文の長さから決める */
   duration?: number;
 }
+
+/** 読み切れる長さ（ミリ秒）。1 秒に 7 文字ほど読むとして、短い文でも 3.6 秒、長くても 8 秒 */
+const readingTime = (msg: string) => Math.min(8000, Math.max(3600, msg.length * 140));
 
 /**
  * Single-toast queue with `role="status"` + `aria-live="polite"` so screen
  * readers announce updates without preempting the user. The container always
  * stays mounted (with empty content) so SR cursors don't lose the live region.
  */
-export function ToastProvider({ children, duration = 3600 }: Props) {
-  const [current, setCurrent] = useState<ToastEntry | null>(null);
-  const idRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+export function ToastProvider({ children, duration }: Props) {
+  const [current, setCurrent] = useState<{ msg: string } | null>(null);
+  const show = useCallback((msg: string) => setCurrent({ msg }), []);
 
-  const show = useCallback(
-    (msg: string) => {
-      idRef.current += 1;
-      const next: ToastEntry = { id: idRef.current, msg };
-      setCurrent(next);
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => {
-        setCurrent((prev) => (prev?.id === next.id ? null : prev));
-      }, duration);
-    },
-    [duration]
-  );
-
-  useEffect(
-    () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    },
-    []
-  );
+  // 消えるまでの時間は、知らせが画面に出てから（描いた次のコマから）数える。
+  // 呼んだときから数えると、舞台を用意している間のように画面が止まったとき、読む前に消えてしまう
+  useEffect(() => {
+    if (!current) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => setCurrent(null), duration ?? readingTime(current.msg));
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [current, duration]);
 
   const api = useMemo<ToastApi>(() => ({ show }), [show]);
 
