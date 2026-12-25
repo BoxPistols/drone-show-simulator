@@ -1,0 +1,212 @@
+import { cleanup, renderHook } from '@testing-library/react';
+import * as THREE from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FORMATIONS, TOTAL_TIME } from '~/lib/formations';
+import { DEFAULT_PREFS, type ShowState } from '../types';
+import { createRenderer } from './renderer';
+import { useDroneShow } from './useDroneShow';
+
+vi.mock('./renderer', () => ({ createRenderer: vi.fn() }));
+
+const render = vi.fn();
+const setSize = vi.fn();
+const setPixelRatio = vi.fn();
+const forceContextLoss = vi.fn();
+/** 描画の呼び出しを数えるだけの renderer */
+function fakeRenderer(): THREE.WebGLRenderer {
+  const unused = [
+    'setViewport',
+    'setScissor',
+    'setScissorTest',
+    'setRenderTarget',
+    'setClearColor',
+    'dispose',
+  ];
+  return Object.assign(Object.create(THREE.WebGLRenderer.prototype) as THREE.WebGLRenderer, {
+    domElement: document.createElement('canvas'),
+    ...Object.fromEntries(unused.map((m) => [m, vi.fn()])),
+    render,
+    setSize,
+    setPixelRatio,
+    forceContextLoss,
+  });
+}
+
+function mount(over: Partial<ShowState> = {}) {
+  const state: ShowState = {
+    ...DEFAULT_PREFS,
+    formationIndex: 0,
+    showTime: 14,
+    playing: true,
+    povIndex: -1,
+    pips: [],
+    ...over,
+  };
+  const on = {
+    onFormationChange: vi.fn(),
+    onHudTick: vi.fn(),
+    onAutoLite: vi.fn(),
+    onUnavailable: vi.fn(),
+    onPickDrone: vi.fn(),
+    onPipLevel: vi.fn(),
+    onPipCoords: vi.fn(),
+  };
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  const options = { stateRef: { current: state }, handleRef: { current: null }, ...on };
+  const view = renderHook(() => useDroneShow(root, options));
+  return { state, on, root, view };
+}
+
+/** seconds 秒ぶん、描画ループを進める */
+const run = (seconds: number) => vi.advanceTimersByTime(seconds * 1000);
+
+let sky: HTMLDivElement;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+  vi.mocked(createRenderer).mockReturnValue(fakeRenderer());
+  sky = document.createElement('div');
+  sky.id = 'stars-bg';
+  document.body.appendChild(sky);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+/** seconds 秒の間に描いた回数 */
+function drawsIn(seconds: number): number {
+  render.mockClear();
+  run(seconds);
+  return render.mock.calls.length;
+}
+
+describe('いつ描くか', () => {
+  it('再生中は毎回描き、一時停止してカメラが止まったら描かない', () => {
+    const { state } = mount();
+    expect(drawsIn(1)).toBeGreaterThan(50);
+    state.playing = false;
+    run(4);
+    expect(drawsIn(2)).toBe(0);
+  });
+
+  it('一時停止中でも、演目を飛ばすと新しい形に着くまで描き、着いたら止まる', () => {
+    const { state } = mount({ playing: false });
+    run(4);
+    expect(drawsIn(1)).toBe(0);
+    state.formationIndex = 4;
+    state.showTime = FORMATIONS[4]!.start + 0.01;
+    expect(drawsIn(3)).toBeGreaterThan(150);
+    run(6);
+    expect(drawsIn(2)).toBe(0);
+  });
+
+  it('一時停止中に見た目の設定を変えると、1 回だけ描き直す', () => {
+    const { state } = mount({ playing: false });
+    run(4);
+    for (const change of [
+      { sky: 'dawn' },
+      { palette: 'mono' },
+      { droneSize: 2 },
+      { glow: false },
+    ] as const) {
+      Object.assign(state, change);
+      expect(drawsIn(1)).toBe(1);
+    }
+  });
+
+  it('画面の大きさが変わったら、同じ回のうちに描き直す（大きさだけ変えて黒いまま見せない）', () => {
+    mount({ playing: false });
+    run(4);
+    setSize.mockClear();
+    render.mockClear();
+    window.dispatchEvent(new Event('resize'));
+    expect(setSize).not.toHaveBeenCalled();
+    run(1);
+    expect(setSize).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(render.mock.invocationCallOrder[0]).toBeGreaterThan(
+      setSize.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it('拡大表示などで画素比が変わったら、1.5 倍を上限に解像度を合わせ直す', () => {
+    const before = window.devicePixelRatio;
+    mount({ playing: false });
+    run(1);
+    for (const [ratio, want] of [
+      [1.25, 1.25],
+      [3, 1.5],
+    ] as const) {
+      Object.defineProperty(window, 'devicePixelRatio', { value: ratio, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      run(0.5);
+      expect(setPixelRatio).toHaveBeenLastCalledWith(want);
+    }
+    Object.defineProperty(window, 'devicePixelRatio', { value: before, configurable: true });
+  });
+
+  it('失われた WebGL の context が戻ったら、一時停止中でも描き直す', () => {
+    const { root } = mount({ playing: false });
+    run(4);
+    render.mockClear();
+    root.querySelector('canvas')!.dispatchEvent(new Event('webglcontextrestored'));
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it('一周する視点は、一時停止中も描き続ける', () => {
+    mount({ playing: false, camera: 'fly' });
+    run(4);
+    expect(drawsIn(1)).toBeGreaterThan(50);
+  });
+});
+
+describe('再生', () => {
+  it('次の演目に入ったら知らせ、通しの終わりから先頭へ戻る', () => {
+    const { state, on } = mount({ formationIndex: 8, showTime: TOTAL_TIME - 1 });
+    run(2);
+    expect(on.onFormationChange.mock.calls).toEqual([[0]]);
+    expect(state.showTime).toBeCloseTo(1, 1);
+  });
+
+  it('速さの倍率のとおりに進む', () => {
+    const { state } = mount({ showTime: 10, speed: 10 });
+    run(2);
+    expect(state.showTime).toBeCloseTo(30, 0);
+  });
+
+  it('数値の知らせは 1 秒に 5 回までで、止まっている間は送らない', () => {
+    const { state, on } = mount();
+    run(3);
+    on.onHudTick.mockClear();
+    run(2);
+    expect(on.onHudTick.mock.calls.length).toBeGreaterThanOrEqual(9);
+    expect(on.onHudTick.mock.calls.length).toBeLessThanOrEqual(10);
+    state.playing = false;
+    run(4);
+    on.onHudTick.mockClear();
+    run(2);
+    expect(on.onHudTick).not.toHaveBeenCalled();
+  });
+});
+
+describe('準備と片付け', () => {
+  it('画面を離れたら描画をやめ、context を手放す', () => {
+    const { view, root } = mount();
+    run(1);
+    view.unmount();
+    expect(forceContextLoss).toHaveBeenCalled();
+    expect(root.childElementCount).toBe(0);
+    expect(drawsIn(1)).toBe(0);
+  });
+
+  it('WebGL が使えないときは理由を知らせ、代わりの空だけを塗る', () => {
+    const failure = { reason: 'unsupported', detail: '' } as never;
+    vi.mocked(createRenderer).mockReturnValue(failure);
+    const { on, root } = mount({ sky: 'dawn' });
+    expect(on.onUnavailable).toHaveBeenCalledWith(failure);
+    expect(root.childElementCount).toBe(0);
+    expect(sky.style.background).toContain('linear-gradient');
+  });
+});

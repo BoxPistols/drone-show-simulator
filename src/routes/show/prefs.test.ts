@@ -27,6 +27,13 @@ describe('isPrefs', () => {
     expect(filled.palette).toBe('sakura');
   });
 
+  it('既定は「演目の色」。以前の既定の aurora を保存してある人には、そのまま aurora を使う', () => {
+    expect(DEFAULT_PREFS.palette).toBe('formation');
+    const saved = { ...legacy, palette: 'aurora' };
+    expect(isPrefs(saved)).toBe(true);
+    expect(withDefaults(saved as never).palette).toBe('aurora');
+  });
+
   it('validates the newer fields when present', () => {
     expect(isPrefs({ ...legacy, camera: 'drone', music: true, volume: 0.3 })).toBe(true);
     expect(isPrefs({ ...legacy, camera: 'satellite' })).toBe(false);
