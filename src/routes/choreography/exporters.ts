@@ -154,19 +154,6 @@ export function flightPathFile(
   };
 }
 
-/** ファイル名に使う日時（2026-01-02-03-04-05）。端末の時刻 */
-export function fileStamp(now: Date): string {
-  const two = (n: number) => String(n).padStart(2, '0');
-  return [
-    now.getFullYear(),
-    two(now.getMonth() + 1),
-    two(now.getDate()),
-    two(now.getHours()),
-    two(now.getMinutes()),
-    two(now.getSeconds()),
-  ].join('-');
-}
-
 /** JSON をファイルとして渡し、大きさ（バイト）を返す */
 export function downloadJson(name: string, data: unknown, indent?: number): number {
   const text = JSON.stringify(data, null, indent);

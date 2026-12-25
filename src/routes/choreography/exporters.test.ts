@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DRONE_COUNT } from '~/lib/formations';
-import { dutiesOf, fileStamp, flightPathFile, showFile } from './exporters';
+import { dutiesOf, flightPathFile, showFile } from './exporters';
 import { PAD_POINTS, positionsOf } from './motion';
 import { programmeText, readProgramme } from './programme';
 import { initialFormations, totalDuration } from './store';
@@ -110,9 +110,5 @@ describe('演目の書き出し', () => {
     const fleet = { total: DRONE_COUNT, available: FLYABLE };
     expect(showFile(programme, null, FLYABLE, at).meta.fleet).toEqual(fleet);
     expect(flightPathFile(programme, null, FLYABLE, at, 1).fleet).toEqual(fleet);
-  });
-
-  it('ファイル名の日時は端末の時刻', () => {
-    expect(fileStamp(at)).toBe('2026-01-02-03-04-05');
   });
 });

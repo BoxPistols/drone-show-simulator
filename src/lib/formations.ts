@@ -120,28 +120,28 @@ const FORMATION_DEFS: readonly BaseFormation[] = [
   },
 ] as const;
 
-let targetsCache: readonly Float32Array[] | null = null;
+/** 求めてある座標。演目の順に、前から埋まる */
+const targetsMade: Float32Array[] = [];
 
 /**
- * 全演目の座標。i 番の機体が、前の演目の終わりの位置から近い所へ飛ぶように、点の並びを演目の順に決めていく。
- * 計算に 0.1 秒ほどかかるので、座標を初めて使うときに 1 回だけ行う（座標を使わないページでは計算しない）
+ * index 番の演目の座標。i 番の機体が、前の演目の終わりの位置から近い所へ飛ぶように、点の並びを演目の順に決めていく。
+ * 9 演目ぶんをまとめて求めると 0.1〜0.3 秒かかる（GPU の無い環境での値）ので、使う演目までを、初めて使うときに
+ * 1 回だけ計算する（座標を使わないページでは計算しない）
  */
-function allTargets(): readonly Float32Array[] {
-  if (targetsCache) return targetsCache;
-  const out: Float32Array[] = [];
-  const end = new Float32Array(DRONE_COUNT * 3);
-  FORMATION_DEFS.forEach((def, i) => {
-    const shape = SHAPE_FNS[def.id](DRONE_COUNT);
+function targetsOf(index: number): Float32Array {
+  while (targetsMade.length <= index) {
+    const i = targetsMade.length;
+    const shape = SHAPE_FNS[FORMATION_DEFS[i]!.id](DRONE_COUNT);
     const prev = FORMATION_DEFS[i - 1];
     if (!prev) {
-      out.push(shape);
-      return;
+      targetsMade.push(shape);
+      continue;
     }
-    poseAt(prev.id, out[i - 1]!, motionClock(prev.dur, prev.dur), end);
-    out.push(permute(shape, matchTo(end, shape)));
-  });
-  targetsCache = out;
-  return out;
+    const end = new Float32Array(DRONE_COUNT * 3);
+    poseAt(prev.id, targetsMade[i - 1]!, motionClock(prev.dur, prev.dur), end);
+    targetsMade.push(permute(shape, matchTo(end, shape)));
+  }
+  return targetsMade[index]!;
 }
 
 function buildFormations(): readonly ComputedFormation[] {
@@ -152,7 +152,7 @@ function buildFormations(): readonly ComputedFormation[] {
     return Object.freeze({
       ...def,
       get targets() {
-        return allTargets()[i]!;
+        return targetsOf(i);
       },
       start,
     });
@@ -266,10 +266,14 @@ export function formationColors(
   }
 }
 
+/**
+ * 空の一覧。bg は、舞台ができるまで（と、WebGL が使えないとき）に見せる空の色で、
+ * 画面の上端・中ほど・水平線の順。舞台の空（scene/sky.ts）を既定の視点で見た色に合わせる（sky.test.ts で確かめる）
+ */
 export const SKIES: Readonly<Record<SkyKey, Sky>> = Object.freeze({
-  night: { name: 'Night', jp: '夜', bg: ['#02030a', '#070a1a', '#0e1530'] },
-  twilight: { name: 'Twilight', jp: '黄昏', bg: ['#1a0f2a', '#3d1a4f', '#1a1438'] },
-  dawn: { name: 'Dawn', jp: '夜明け', bg: ['#1a1228', '#3d2650', '#4f3250'] },
+  night: { name: 'Night', jp: '夜', bg: ['#0d101b', '#191a20', '#302b2b'] },
+  twilight: { name: 'Twilight', jp: '黄昏', bg: ['#242a46', '#4a3c4b', '#734a3a'] },
+  dawn: { name: 'Dawn', jp: '夜明け', bg: ['#323e5c', '#5f5565', '#7e5a4e'] },
 });
 
 /** 機体の状態ごとの数。合計は DRONE_COUNT。lib/fleet.ts が、この数のとおりに機体を割り当てる */

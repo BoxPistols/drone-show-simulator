@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PALETTE_KEYS, THEME_PALETTE_KEYS } from '~/types/formations';
 import { hexToLinear } from './colorRamp';
 import {
@@ -35,6 +35,15 @@ describe('FORMATIONS', () => {
       expect(f.targets).toBeInstanceOf(Float32Array);
       expect(f.targets.length).toBe(DRONE_COUNT * 3);
     }
+  });
+
+  it('座標は、どの演目から求めても同じになる（使う演目までを、その場で求めるため）', async () => {
+    const inOrder = FORMATIONS.map((f) => f.targets);
+    vi.resetModules();
+    const fresh = await import('./formations');
+    expect(fresh.FORMATIONS[8]!.targets).toEqual(inOrder[8]);
+    expect(fresh.FORMATIONS[3]!.targets).toEqual(inOrder[3]);
+    expect(fresh.FORMATIONS[3]!.targets).not.toBe(inOrder[3]);
   });
 
   it('has TOTAL_TIME equal to sum of formation durations', () => {

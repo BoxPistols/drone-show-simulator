@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Icon } from '~/components/icons/Icon';
+import { fileStamp } from '~/hooks/download';
 import { useFleet } from '~/hooks/useFleet';
 import { useLatestRef } from '~/hooks/useLatestRef';
 import { useToast } from '~/hooks/useToast';
@@ -17,7 +18,7 @@ import { Timeline } from './components/Timeline';
 import { Transport } from './components/Transport';
 import { WaveformBar } from './components/WaveformBar';
 import { draft } from './draft';
-import { downloadJson, fileStamp, flightPathFile, showFile } from './exporters';
+import { downloadJson, flightPathFile, showFile } from './exporters';
 import { fmtClock } from './format';
 import { useAudio } from './hooks/useAudio';
 import { useMediaQuery } from './hooks/useMediaQuery';
