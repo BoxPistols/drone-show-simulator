@@ -102,7 +102,7 @@ const darkTone = toneTable(0.08);
 const DITHER = 65536;
 
 /** 空と海を 1 画素ずつ塗る */
-function paintSkyAndSea({ ctx, v, center }: Painter, scale: number) {
+function* paintSkyAndSea({ ctx, v, center }: Painter, scale: number): Generator<undefined, void> {
   const { width, height } = ctx.canvas;
   const image = ctx.createImageData(width, height);
   const out = image.data;
@@ -136,6 +136,7 @@ function paintSkyAndSea({ ctx, v, center }: Painter, scale: number) {
       out[o + 2] = darkTone(b0 + b1 * k) + n;
       out[o + 3] = 255;
     }
+    if (y % 8 === 7) yield;
   }
   ctx.putImageData(image, 0, 0);
 }
@@ -292,8 +293,11 @@ export interface Backdrop {
 /** 背景の画素数の上限。これより大きくなる画面では、粗く焼いて伸ばす */
 const MAX_PIXELS = 2_000_000;
 
-/** 背景を焼く。2D の canvas が使えなければ null */
-export function paintBackdrop(v: View, dpr: number): Backdrop | null {
+/**
+ * 背景を焼く。続けて塗ると画面が止まるので、少し進むごとに譲る（drawFrame.ts の stageSteps）。
+ * 2D の canvas が使えなければ null
+ */
+export function* paintBackdrop(v: View, dpr: number): Generator<undefined, Backdrop | null> {
   const center = v.w / 2 + v.focal * SWAY_RAD + 8;
   const width = center * 2;
   const scale = Math.min(dpr, Math.sqrt(MAX_PIXELS / (width * v.h)));
@@ -303,15 +307,18 @@ export function paintBackdrop(v: View, dpr: number): Backdrop | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   const p: Painter = { ctx, v, center, width };
-  paintSkyAndSea(p, scale);
+  yield* paintSkyAndSea(p, scale);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   // 小さく縮めて貼る窓が、まばらな点に化けないように
   ctx.imageSmoothingQuality = 'medium';
   paintStars(p);
+  yield;
 
   // 編隊の中心から遠い順に、上から塗る。船は動くので描かない
   const city = makeCity();
+  yield;
   const windows = makeWindows();
+  yield;
   const rand = prng(77);
   const far = (b: Box) => Math.hypot(b.x, b.z);
   const things = [
@@ -320,7 +327,10 @@ export function paintBackdrop(v: View, dpr: number): Backdrop | null {
       .filter((b) => b.route === 0)
       .map((b) => ({ at: far(b), paint: () => paintBox(p, b, windows, rand) })),
   ].sort((a, b) => b.at - a.at);
-  for (const { paint } of things) paint();
+  for (const { paint } of things) {
+    paint();
+    yield;
+  }
   ctx.globalCompositeOperation = 'lighter';
   const lights = city.lights.filter((l) => l.route === 0).flatMap((l) => paintLight(p, l));
   return { canvas, scale, center, lights };

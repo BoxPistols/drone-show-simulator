@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { PALETTES } from '~/lib/formations';
 import {
   THEME_PALETTE_KEYS,
@@ -40,6 +40,16 @@ function DurationSlider({ dur, onChange }: { dur: number; onChange: (dur: number
       onChange={onChange}
     />
   );
+}
+
+/**
+ * 移り変わりで最も速い機体の速さ。どの機体がどこへ飛ぶかの計算が要るので、
+ * ページの最初の表示を待たせないよう、画面に出したあとで求める
+ */
+function TopSpeed({ from, to }: { from: EditableFormation; to: EditableFormation }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => setShown(true), []);
+  return <>最大 {shown ? Math.round(topSpeed(from, to)) : '…'} m/s</>;
 }
 
 /** 選んでいる演目の設定。つまみの下限は、機体どうしと海面に近づきすぎない所で止まる */
@@ -115,7 +125,7 @@ export const Inspector = memo(function Inspector({
         min={slowest}
         value={speed}
         text={`${speed.toFixed(1)} 倍・${transitionSeconds(f).toFixed(1)} 秒`}
-        note={`最大 ${String(Math.round(topSpeed(f, next)))} m/s`}
+        note={<TopSpeed from={f} to={next} />}
         noteTitle="いちばん長い距離を動く機体の、最も速い瞬間の速さ"
         onChange={(v) => onPatch({ speed: v })}
       />

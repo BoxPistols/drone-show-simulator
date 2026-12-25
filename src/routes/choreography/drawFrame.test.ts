@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EASING_NAMES } from '~/types/formations';
-import { drawFrame, makeStage, type Stage } from './drawFrame';
+import { drawFrame, type Stage, stageSteps } from './drawFrame';
 import { LIMITS } from './limits';
 import { initialFormations, startTimes } from './store';
 
@@ -41,6 +41,8 @@ function fakeContext(onPaste?: () => void): CanvasRenderingContext2D {
 describe('プレビューの 1 コマ', () => {
   const formations = initialFormations();
   let stage: Stage;
+  /** 舞台を作る間に、画面へ譲った回数 */
+  let pauses = 0;
   /** 1 コマ描いて、画面に貼った画像の枚数を返す */
   const draw = (list: typeof formations, time: number) => {
     let pasted = 0;
@@ -67,11 +69,22 @@ describe('プレビューの 1 コマ', () => {
         ) {}
       }
     );
-    stage = makeStage(320, 180, 1);
+    const steps = stageSteps(320, 180, 1);
+    let step = steps.next();
+    while (!step.done) {
+      pauses++;
+      step = steps.next();
+    }
+    stage = step.value;
   });
   afterAll(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('舞台は、画面を止めないよう細かく区切って作る', () => {
+    // 空と海の行・街・窓・建物の 1 つずつで譲る
+    expect(pauses).toBeGreaterThan(300);
   });
 
   it('使う機数のぶんだけ灯を描く。背景・もや・海で 3 枚を足す', () => {

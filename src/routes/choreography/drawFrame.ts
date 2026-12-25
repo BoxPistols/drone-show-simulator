@@ -56,19 +56,21 @@ function makeWater(view: View, { lights, center }: Backdrop): Water | null {
   return ctx && { sea, image: new ImageData(sea.pixels, sea.cols, sea.rows), ctx };
 }
 
-/** @param w,h 大きさ（CSS の px） */
-export function makeStage(w: number, h: number, dpr: number): Stage {
+/**
+ * 舞台を少しずつ作る。最後まで続けて進めると、その間は画面が止まる（GPU の無い環境で 0.1〜0.3 秒）ので、
+ * 呼ぶ側が時間を区切って進める（Preview.tsx）。
+ * @param w,h 大きさ（CSS の px）
+ */
+export function* stageSteps(w: number, h: number, dpr: number): Generator<undefined, Stage> {
   const view = viewOf(w, h);
-  const backdrop = paintBackdrop(view, dpr);
-  return {
-    view,
-    dpr,
-    distance: Math.max(
-      ...FORMATIONS.map((f) => fitDistance(view, placementOf(makeEditable(f, f.id))))
-    ),
-    backdrop,
-    water: backdrop && makeWater(view, backdrop),
-  };
+  const backdrop = yield* paintBackdrop(view, dpr);
+  yield;
+  let distance = 0;
+  for (const f of FORMATIONS) {
+    distance = Math.max(distance, fitDistance(view, placementOf(makeEditable(f, f.id))));
+    yield;
+  }
+  return { view, dpr, distance, backdrop, water: backdrop && makeWater(view, backdrop) };
 }
 
 /**
@@ -107,20 +109,26 @@ export function drawFrame(
   const cos = Math.cos(turn);
   const sin = Math.sin(turn);
   const cx = v.w / 2;
-  /** 背景の左端から、画面の左端まで（px） */
-  const left = (backdrop?.center ?? cx) - cx - turn * v.focal;
+  /** 背景の 1px あたりの画素 */
+  const grain = backdrop?.scale ?? 1;
+  /**
+   * 背景の左端から、画面の左端まで（px）。背景の画素の境目にそろえる。
+   * 半端にずらすと、貼るたびに隣の画素と混ぜる計算が要り、1 画素の窓明かりもぼける
+   */
+  const left = Math.round(((backdrop?.center ?? cx) - cx - turn * v.focal) * grain) / grain;
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
   if (backdrop) {
-    const { canvas, scale } = backdrop;
-    ctx.drawImage(canvas, left * scale, 0, v.w * scale, v.h * scale, 0, 0, v.w, v.h);
+    ctx.drawImage(backdrop.canvas, left * grain, 0, v.w * grain, v.h * grain, 0, 0, v.w, v.h);
   } else {
     ctx.clearRect(0, 0, v.w, v.h);
   }
 
   ctx.globalCompositeOperation = 'lighter';
+  // 広い所に薄く敷くだけなので、伸ばすときに隣と混ぜなくても絵は変わらない。塗る時間は短くなる
+  ctx.imageSmoothingEnabled = false;
   for (const [place, haze, weight] of [
     [placeA, lightsA.haze, 1 - share],
     [placeB, lightsB.haze, share],
@@ -133,6 +141,7 @@ export function drawFrame(
     ctx.globalAlpha = HAZE * weight * power;
     ctx.drawImage(haze, cx - wide / 2, middle - tall / 2, wide, tall);
   }
+  ctx.imageSmoothingEnabled = true;
 
   const seaAt = water ? water.sea.begin(left) : 0;
 

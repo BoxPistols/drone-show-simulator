@@ -273,7 +273,16 @@
   grid-area: preview;
   position: relative;
   min-height: 0;
-  background: #05070d;
+  /* 舞台の canvas を描き始めるまで見せる空と海。色と、水平線の高さ（上から 76%）は scene2d.ts の絵に合わせる */
+  background: linear-gradient(
+    #0c101b,
+    #11131d 30%,
+    #191a21 50%,
+    #2e2a2a 76%,
+    #2b292a 76%,
+    #1c1c1f 90%,
+    #0c0f15
+  );
   color: var(--text);
 }
 .ch-preview canvas {
