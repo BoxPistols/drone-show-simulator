@@ -7,7 +7,7 @@ test.describe('Show page keyboard shortcuts', () => {
     await expect(page.getByRole('toolbar', { name: '再生コントロール' })).toBeVisible();
 
     await page.keyboard.press('?');
-    const dialog = page.getByRole('dialog', { name: 'キーボードショートカット' });
+    const dialog = page.getByRole('dialog', { name: '操作の一覧' });
     await expect(dialog).toBeVisible();
 
     await page.keyboard.press('Escape');

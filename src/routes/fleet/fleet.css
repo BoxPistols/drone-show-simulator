@@ -270,17 +270,17 @@
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
-.dt thead button:hover,
 .dt thead th[aria-sort] button {
   color: var(--text);
-}
-.dt thead th[aria-sort] button {
   font-weight: 600;
 }
 .dt tbody tr {
   cursor: pointer;
 }
 @media (hover: hover) {
+  .dt thead button:hover {
+    color: var(--text);
+  }
   .dt tbody tr:hover {
     background: var(--surface-2);
   }

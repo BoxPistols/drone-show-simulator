@@ -125,9 +125,13 @@ html[data-stage] body {
   text-align: left;
   white-space: nowrap;
 }
-.theme-menu-list > button:hover,
 .theme-menu-list > button:focus-visible {
   background: var(--surface-2);
+}
+@media (hover: hover) {
+  .theme-menu-list > button:hover {
+    background: var(--surface-2);
+  }
 }
 .theme-menu-check {
   margin-left: auto;
