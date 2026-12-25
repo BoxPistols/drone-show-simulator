@@ -1,0 +1,179 @@
+import { addLight, type City, DARK, dimmed, LAMP, mix, polar, SHORE, shoreRadius } from './layout';
+
+/** 湾の施設：つり橋・船・灯浮標と、湾の反対側の遠い灯 */
+
+/** つり橋の寸法（m）。桁の高さ・塔の高さ・中央から塔まで・塔からケーブルの端まで・桁の幅の半分 */
+export const BRIDGE = { deck: 40, tower: 112, half: 212, side: 138, wing: 11 } as const;
+
+/** 主ケーブルの高さ。along は橋の中央からの距離（m）。中央の径間は放物線、外の径間は端の桁へ下ろす */
+export function cableHeight(along: number): number {
+  const a = Math.abs(along);
+  const { deck, tower, half, side } = BRIDGE;
+  if (a <= half) return deck + 5 + (tower - deck - 5) * (a / half) ** 2;
+  const t = Math.min(1, (a - half) / side);
+  // 外の径間も自重で少したるむ（中央で 9m）
+  return mix(tower, deck, t) - 9 * 4 * t * (1 - t);
+}
+
+export function addBridge(city: City, rand: () => number): void {
+  const { deck, tower, half, side, wing } = BRIDGE;
+  // 水路の両端の岸に渡す。観客席から見て少し斜めになり、奥行きが分かる
+  const [right, left] = [SHORE.cityLeft + 0.4, SHORE.strait - 0.6];
+  const a = polar(right, shoreRadius(right) + 14);
+  const b = polar(left, shoreRadius(left) + 60);
+  const span = Math.hypot(b.x - a.x, b.z - a.z);
+  const [ux, uz] = [(b.x - a.x) / span, (b.z - a.z) / span];
+  /** 橋の中央から、橋に沿った距離と横へのずれの場所 */
+  const at = (along: number, across: number) => ({
+    x: (a.x + b.x) / 2 + ux * along - uz * across,
+    z: (a.z + b.z) / 2 + uz * along + ux * across,
+  });
+  const part = (
+    along: number,
+    across: number,
+    y: number,
+    w: number,
+    d: number,
+    h: number,
+    light: number
+  ) =>
+    void city.boxes.push({
+      ...at(along, across),
+      y,
+      w,
+      d,
+      h,
+      yaw: Math.atan2(-uz, ux),
+      panel: null,
+      glow: 0,
+      wall: 1,
+      emit: [light, light * 1.05, light * 1.1],
+      route: 0,
+    });
+  part(0, 0, deck - 4, span, wing * 2, 4, 0.012);
+  for (const s of [-half, half]) {
+    // 塔：柱 2 本と横梁 3 本。下からの照明で白く見える
+    for (const c of [-wing, wing]) part(s, c, 0, 6.5, 5, tower, 0.06);
+    for (const y of [deck - 8, (deck + tower) / 2 + 2, tower - 6])
+      part(s, 0, y, 5, wing * 2, 5, 0.045);
+    for (const c of [-wing, wing]) {
+      addLight(city, at(s, c), tower + 2, dimmed(LAMP.red, 0.9), 3.2, {
+        blink: 0.35,
+        streak: 0.08,
+      });
+      addLight(city, at(s, c), tower * 0.62, dimmed(LAMP.red, 0.55), 3.2, { streak: 0.05 });
+    }
+  }
+  for (const c of [-wing, wing]) {
+    // ケーブルの灯と、桁の街灯
+    for (let s = 6 - half - side; s <= half + side - 6; s += 10.5) {
+      addLight(city, at(s, c), cableHeight(s), dimmed(LAMP.cool, 0.42), 2.2, { streak: 0.1 });
+    }
+    for (let s = 8 - span / 2; s < span / 2; s += 25) {
+      addLight(city, at(s, c), deck + 6, dimmed(LAMP.soft, 0.78), 2.7, {
+        streak: 0.06 + 0.2 * rand(),
+      });
+    }
+  }
+}
+
+/**
+ * 船の航路と大きさ（見た目）。基点の方位と距離・進む向き・速さ（m/s）・行き来する長さ（m）と、
+ * 船の長さ・幅・船体の高さ・上部の高さ（m）。沖を横切る 3 隻と、街の前を通る小さな 1 隻
+ */
+export const ROUTES = [
+  { az: 135, radius: 1250, heading: 200, speed: 3.6, length: 2200, size: [44, 10, 5, 6] },
+  { az: -148, radius: 1650, heading: 62, speed: 4.4, length: 3600, size: [110, 18, 8, 13] },
+  { az: 163, radius: 2500, heading: 96, speed: 5, length: 5200, size: [170, 26, 11, 20] },
+  { az: 10, radius: 760, heading: 90, speed: 2.4, length: 1300, size: [30, 8, 3.5, 5] },
+] as const;
+
+export function addShips(city: City): void {
+  for (const [i, ship] of ROUTES.entries()) {
+    const [length, beam, hull, house] = ship.size;
+    const route = i + 1;
+    const center = polar(ship.az, ship.radius);
+    const forward = polar(ship.heading, 1);
+    const at = (along: number, across: number) => ({
+      x: center.x + forward.x * along - forward.z * across,
+      z: center.z + forward.z * along + forward.x * across,
+    });
+    const part = {
+      yaw: Math.atan2(-forward.z, forward.x),
+      panel: null,
+      glow: 0,
+      emit: DARK,
+      route,
+    };
+    // 1 隻目は長い客室の遊覧船、ほかは船尾に上部のある船
+    const cruise = i === 0;
+    const aft = cruise ? 0 : -length * 0.36;
+    const cabin = length * (cruise ? 0.62 : 0.18);
+    city.boxes.push({ ...part, ...at(0, 0), y: 0, w: length, d: beam, h: hull, wall: 0.6 });
+    city.boxes.push({
+      ...part,
+      ...at(aft, 0),
+      y: hull,
+      w: cabin,
+      d: beam * 0.8,
+      h: house,
+      wall: 0.9,
+    });
+    // 航海灯：前後の白い灯と、右舷の緑・左舷の赤
+    const mast = hull + house + 5;
+    const white = dimmed(LAMP.cool, 0.95);
+    addLight(city, at(length * 0.3, 0), mast * 0.86, white, 2.6, { route, streak: 0.35 });
+    addLight(city, at(-length * 0.34, 0), mast * 1.15, white, 2.6, { route, streak: 0.35 });
+    addLight(city, at(length * 0.22, beam / 2), hull + 2, dimmed(LAMP.green, 0.75), 2.2, {
+      route,
+      streak: 0.12,
+    });
+    addLight(city, at(length * 0.22, -beam / 2), hull + 2, dimmed(LAMP.red, 0.8), 2.2, {
+      route,
+      streak: 0.12,
+    });
+    // 船室の灯の列
+    const cabinLight = dimmed(cruise ? LAMP.warm : LAMP.soft, 0.42);
+    for (let s = aft - cabin * 0.47; s <= aft + cabin * 0.47; s += cruise ? 3.2 : 4.5) {
+      for (const c of [-0.41, 0.41]) {
+        addLight(city, at(s, c * beam), hull + house * 0.55, cabinLight, 1.8, {
+          route,
+          streak: cruise ? 0.06 : 0,
+        });
+      }
+    }
+  }
+}
+
+/** 灯浮標。航路の目印で、赤と緑が明滅する */
+const BUOYS = [
+  { az: 78, radius: 620, color: LAMP.red },
+  { az: 104, radius: 760, color: LAMP.green },
+  { az: -118, radius: 700, color: LAMP.green },
+  { az: -96, radius: 880, color: LAMP.red },
+  { az: 174, radius: 900, color: LAMP.red },
+] as const;
+
+/** 湾の反対側の低い岸。左右の端（度）と灯の数。水平線の上に、切れ切れの細い灯の列だけが見える */
+const FAR_COASTS = [
+  [98, 141, 90],
+  [-139, -108, 60],
+] as const;
+
+export function addFarLights(city: City, rand: () => number): void {
+  BUOYS.forEach((b, i) => {
+    addLight(city, polar(b.az, b.radius), 5, dimmed(b.color, 0.9), 1.9, {
+      blink: (i + 1) / BUOYS.length,
+      streak: 0.12,
+    });
+  });
+  for (const [from, to, count] of FAR_COASTS) {
+    for (let i = 0; i < count; i++) {
+      const t = rand();
+      // 両端ほど暗くして、岸が水平線に消えていくように見せる
+      const light = (0.16 + 0.26 * rand()) * Math.sin(t * Math.PI);
+      const at = polar(mix(from, to, t), 9000 + 2500 * rand());
+      addLight(city, at, 10 + 35 * rand(), dimmed(rand() < 0.6 ? LAMP.soft : LAMP.warm, light), 9);
+    }
+  }
+}
