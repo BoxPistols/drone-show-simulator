@@ -81,10 +81,16 @@ float cloudsAt(vec3 d) {
 #endif
 }
 
-/** 岸より奥の地面。低い目の高さでは建物の足元に隠れ、上から見ると通りの灯の並びが見える。share は街の灯の割合 */
-vec3 landAt(vec2 p, vec3 haze, float share, vec2 dx, vec2 dy) {
+/**
+ * 岸より奥の地面。低い目の高さでは建物の足元に隠れ、上から見ると通りの灯の並びが見える。
+ * share は街の灯の割合、down は見下ろす角の正弦
+ */
+vec3 landAt(vec2 p, vec3 haze, float share, float down, vec2 dx, vec2 dy) {
   // 人家の無い岬は、林で少し暗い
   vec3 ground = vec3(0.0035, 0.0036, 0.0042) * (0.5 + 0.5 * share) + haze * 0.05;
+  // 街灯は点の光なので、浅い角度で見るほど、画面の同じ広さに入る数が 1/正弦 で増える。
+  // 0.1 は、浅い角度で手前の建物に隠れる分。見下ろす角 40 度のときに、灯の画像のとおりの明るさにする（見た目）
+  share *= 0.74 / (down + 0.1);
 #ifdef LITE
   return ground + vec3(0.0043, 0.0033, 0.0023) * uTownLight * share; // 灯の画像の平均の明るさ
 #else
@@ -121,7 +127,7 @@ vec3 seaAt(vec3 d) {
     vec3 land = texture2D(tShore, vec2(atan(p.x, -p.y) * 0.15915494 + 0.5, 0.5)).rgb;
     vec2 edge = land.xy * land.xy * 1.0e6; // km → m の 2 乗
     if (out2 > edge.x && out2 < edge.y) {
-      return mix(haze, landAt(p, haze, land.z, vec2(-ahead.y, ahead.x) * uPixel * far, ahead * foot), air);
+      return mix(haze, landAt(p, haze, land.z, down, vec2(-ahead.y, ahead.x) * uPixel * far, ahead * foot), air);
     }
   }
 

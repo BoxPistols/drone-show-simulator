@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { prng } from '~/lib/prng';
 import { makeCity } from './city';
 import { BRIDGE, cableHeight, ROUTES } from './harbor';
-import { polar, shoreRadius } from './layout';
+import { type City, polar, shoreRadius } from './layout';
+import { addTown } from './town';
 
 const city = makeCity();
 const azimuth = (p: { x: number; z: number }) => (Math.atan2(p.x, -p.z) * 180) / Math.PI;
@@ -55,10 +57,13 @@ describe('makeCity', () => {
   });
 
   it('puts red lights on tall buildings', () => {
-    const red = city.lights.filter(
-      (l) => l.blink > 0 && l.route === 0 && l.color[0] > l.color[1] * 5
-    );
-    for (const b of buildings.filter((t) => t.y + t.h > 75)) {
+    // 手前の建物に隠れる灯を除く（sightline.ts）前の、街だけで確かめる
+    const town: City = { boxes: [], ridges: [], lights: [] };
+    addTown(town, prng(505));
+    const red = town.lights.filter((l) => l.blink > 0 && l.color[0] > l.color[1] * 5);
+    const tall = town.boxes.filter((b) => b.panel !== null && b.y + b.h > 75);
+    expect(tall.length).toBeGreaterThan(10);
+    for (const b of tall) {
       // 上の階を細くした建物は、上の箱に付く
       const roof = red.filter((l) => Math.hypot(l.x - b.x, l.z - b.z) < 30 && l.y > b.y + b.h);
       expect(roof.length).toBeGreaterThanOrEqual(2);

@@ -176,7 +176,24 @@ const FAR_COASTS = [
   [-139, -108, 60],
 ] as const;
 
+/** 沖の漁船が海を照らす灯。方位（度）と距離（m）。街の無い側へ回っても、水平線の場所が分かるようにする */
+const FISHING = [
+  [144, 7300],
+  [151, 6100],
+  [153.5, 6600],
+  [165, 7900],
+  [178, 6400],
+  [185, 7600],
+  [187.5, 7200],
+  [199, 6000],
+  [209, 7500],
+  [216, 6700],
+] as const;
+
 export function addFarLights(city: City, rand: () => number): void {
+  for (const [az, radius] of FISHING) {
+    addLight(city, polar(az, radius), 9, dimmed(LAMP.cool, 0.85), 7, { streak: 0.3 });
+  }
   BUOYS.forEach((b, i) => {
     addLight(city, polar(b.az, b.radius), 5, dimmed(b.color, 0.9), 1.9, {
       blink: (i + 1) / BUOYS.length,

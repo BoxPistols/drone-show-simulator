@@ -9,6 +9,9 @@ import type { Rgb } from './sky';
 
 const RAD = Math.PI / 180;
 
+/** 観客席：原点からの距離と、目の高さ（m）。6m は岸壁の上に立つ高さの目安。カメラの既定の構図（hooks/cameraRig.ts）も同じ */
+export const SEAT = { distance: 320, eye: 6 } as const;
+
 /** 窓の並び方。窓の画像（facade.ts）の列の番号と対 */
 export const PANELS = { corridor: 0, home: 1, office: 2, sparse: 3 } as const;
 export type Panel = (typeof PANELS)[keyof typeof PANELS];

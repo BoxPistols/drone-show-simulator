@@ -1,6 +1,7 @@
 import { prng } from '~/lib/prng';
 import { addBridge, addFarLights, addShips } from './harbor';
 import { type City, type Ridge, SHORE } from './layout';
+import { litFromSeats } from './sightline';
 import { addShoreLamps, addTown } from './town';
 
 /** 岬の丘：先へ向かって低くなり、橋のたもとは崖になる */
@@ -46,6 +47,7 @@ export function makeCity(): City {
   addBridge(city, prng(48));
   addShips(city);
   addFarLights(city, prng(90));
+  city.lights = litFromSeats(city);
   const rand = prng(16);
   city.ridges = RIDGES.map((r) => makeRidge(r, rand));
   return city;
