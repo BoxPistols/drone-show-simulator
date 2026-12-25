@@ -4,15 +4,18 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '~/components/ui/ToastProvider';
 import { HUD_IDLE_MS } from './components/hudVisibility';
-import type { ShowState } from './types';
+import type { HudInfo, ShowState } from './types';
 
 /** 舞台（WebGL）の代わり。ページが渡してきた値を受け取るだけにして、画面側のつながりを確かめる */
 interface StageOptions {
   stateRef: { current: ShowState };
   stageInset: { right: number; bottom: number };
   onPickDrone: (index: number, opts: { add: boolean }) => void;
+  onHudTick: (info: HudInfo) => void;
 }
 let stage: StageOptions;
+/** 舞台が 1 コマ描いて、いまの値を知らせてくる */
+const stageDraws = (time = 3) => act(() => stage.onHudTick({ time, fps: 60, dpr: 1 }));
 vi.mock('./hooks/useDroneShow', () => ({
   useDroneShow: (_root: HTMLElement | null, options: StageOptions) => {
     stage = options;
@@ -20,9 +23,9 @@ vi.mock('./hooks/useDroneShow', () => ({
 }));
 const { ShowPage } = await import('./ShowPage');
 
-function renderPage() {
+function renderPage(url = '/') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[url]}>
       <ToastProvider>
         <ShowPage />
       </ToastProvider>
@@ -80,6 +83,12 @@ describe('<ShowPage>', () => {
     const user = userEvent.setup();
     renderPage();
     await user.keyboard('3');
+    expect(screen.getByText('経過時間').closest('p')).toHaveTextContent('円環3/9');
+    expect(screen.getByText('経過時間').closest('p')).toHaveTextContent('01:20 / 06:08');
+  });
+
+  it('opens at the act in the URL with the clock already there, before the stage reports back', () => {
+    renderPage('/?f=2');
     expect(screen.getByText('経過時間').closest('p')).toHaveTextContent('円環3/9');
     expect(screen.getByText('経過時間').closest('p')).toHaveTextContent('01:20 / 06:08');
   });
@@ -152,6 +161,10 @@ describe('<ShowPage>', () => {
   it('fades out after 4 quiet seconds while playing, but not while paused', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     renderPage();
+    // 舞台の用意に時間がかかっている間は数えない
+    act(() => void vi.advanceTimersByTime(HUD_IDLE_MS * 3));
+    expect(root()).toHaveAttribute('data-hud', 'shown');
+    stageDraws();
     act(() => void vi.advanceTimersByTime(HUD_IDLE_MS));
     expect(root()).toHaveAttribute('data-hud', 'idle');
     // Space で止めると、戻ってきてそのまま残る
@@ -173,6 +186,7 @@ describe('<ShowPage>', () => {
   it('riding a drone from the stage shows its ID; a tap that only woke the controls does not', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     renderPage();
+    stageDraws();
     act(() => void vi.advanceTimersByTime(HUD_IDLE_MS));
     fireEvent.pointerDown(root(), { pointerType: 'touch' });
     act(() => stage.onPickDrone(41, { add: false }));

@@ -51,8 +51,6 @@ import { fmtSpeed, nearestSpeed } from './utils';
 import { parseViewParams, writeViewParams } from './viewParams';
 import './show.css';
 
-/** 舞台のループが最初の値を返してくるまでの表示 */
-const INITIAL_HUD: HudInfo = { time: 0, fps: 0, dpr: 1 };
 const NO_PIPS: readonly PipView[] = [];
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
@@ -116,7 +114,18 @@ export function ShowPage() {
 
   // ---- ループから戻ってくる表示用の状態 ----
   // 約 5 回/秒 変わる値は state にせず store に置き、使う部品だけが描き直す
-  const [hud] = useState(() => createStore<HudInfo>(INITIAL_HUD));
+  const [hud] = useState(() =>
+    createStore<HudInfo>({ time: FORMATIONS[initialAct]!.start, fps: 0, dpr: 1 })
+  );
+  /** 舞台が最初の 1 コマを描いたか */
+  const [stageDrawn, setStageDrawn] = useState(false);
+  const onHudTick = useCallback(
+    (info: HudInfo) => {
+      hud.set(info);
+      setStageDrawn(true);
+    },
+    [hud]
+  );
   const [pipCoords] = useState(() => createStore<readonly DroneCoord[]>([]));
   const [formationIndex, setFormationIndex] = useState(initialAct);
   const [playing, setPlaying] = useState(true);
@@ -133,9 +142,10 @@ export function ShowPage() {
   const layout = useMemo(() => hudLayout({ ...viewport, settingsOpen }), [viewport, settingsOpen]);
 
   // ---- 操作欄の出し入れ ----
+  // 消えるまでの時間は、舞台が描けてから数える（用意に時間のかかる端末で、見つける前に消えないように）
   const visibility = useHudVisibility({
     rootRef,
-    hold: !autoHide || !playing || settingsOpen || helpOpen || webglFailure !== null,
+    hold: !autoHide || !stageDrawn || !playing || settingsOpen || helpOpen || webglFailure !== null,
   });
   const { mode: hudMode, toggle: toggleHudMode, reveal: revealHud, isWakeTap } = visibility;
   const toldHowToShow = useRef(false);
@@ -240,7 +250,7 @@ export function ShowPage() {
     stateRef,
     handleRef,
     onFormationChange: setFormationIndex,
-    onHudTick: hud.set,
+    onHudTick,
     onAutoLite,
     onUnavailable,
     onPickDrone,
