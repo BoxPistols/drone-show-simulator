@@ -46,8 +46,7 @@ const SEA = /* glsl */ `
 uniform vec3 uGlow; // 機体群の光の平均色 × 強さ
 /** 編隊の中心 m */
 const vec3 SHOW = vec3(0.0, 60.0, 0.0);
-/** 水の中から返る光（深い所の色）。映り込みの無い分だけ見える（見た目） */
-const vec3 DEEP = vec3(0.0013, 0.0023, 0.0035);
+uniform vec3 uDeep; // 水の中から返る光（深い所の色）。映り込みの無い分だけ見える
 
 /** 視線 d に沿った海面までの距離 m */
 float reach(vec3 d) {
@@ -127,7 +126,7 @@ vec3 flatSea(vec3 d) {
   float fresnel = fresnelAt(-d.y, rough);
   vec2 p = cameraPosition.xz + d.xz * far;
   float show = fresnel * sheenPower(0.0) * exp(sheenAt(p, d, rough, 0.0).z) + litAt(p).z;
-  vec3 sea = mix(DEEP, skyAt(vec3(d.x, sqrt(d.y * d.y + 3.0 * rough), d.z)), fresnel) + uGlow * show;
+  vec3 sea = mix(uDeep, skyAt(vec3(d.x, sqrt(d.y * d.y + 3.0 * rough), d.z)), fresnel) + uGlow * show;
   return mix(skyAt(vec3(d.x, 0.0, d.z)), sea, airAt(far));
 }
 void main() {
@@ -232,7 +231,7 @@ void main() {
   }
   float sheen = fresnel * sheenPower(uMirror) * exp(min(vSheen.z + dot(vSheen.xy, slope), 0.0));
   float lit = max(vLit.z + dot(vLit.xy, slope), 0.0);
-  vec3 sea = mix(DEEP, light, fresnel) + lifted + uGlow * (sheen + lit);
+  vec3 sea = mix(uDeep, light, fresnel) + lifted + uGlow * (sheen + lit);
   gl_FragColor = vec4(toScreen(mix(vHaze.rgb, sea, vHaze.a) + uGlow * vSoft.y) + dither(), 1.0);
 }
 `;
@@ -276,6 +275,7 @@ export function createBackdrop(o: {
     uFrame: { value: o.reflections.frame },
     uMirror: { value: 1 },
     uGlow: { value: new THREE.Vector3() },
+    uDeep: { value: new THREE.Vector3() },
   };
   const layer = (vertexShader: string, fragmentShader: string) => {
     const geometry = new THREE.BufferGeometry();

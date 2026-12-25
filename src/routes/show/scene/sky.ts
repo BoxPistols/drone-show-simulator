@@ -172,6 +172,32 @@ export function skyColor(key: SkyKey, azimuth: number, elevation: number): Rgb {
   return [r + look.cityGlow[0] * glow, g + look.cityGlow[1] * glow, b + look.cityGlow[2] * glow];
 }
 
+/** 夜の海の、水の中から返る光（線形の RGB、見た目） */
+const DEEP_NIGHT: Rgb = [0.0013, 0.0023, 0.0035];
+/** 薄明の海を、夜の何倍まで明るくするか（見た目） */
+const DEEP_LIFT = 4;
+
+/** 海面に真上から届く空の光の、全方位の平均（仰角の正弦で重みを付ける） */
+function skyOverhead(key: SkyKey): Rgb {
+  const sum = [0, 0, 0];
+  let total = 0;
+  for (let el = 5; el < 90; el += 10) {
+    const share = Math.sin((el * Math.PI) / 90); // 2 sin cos：その高さの空の帯の広さ × 海面との余弦
+    for (let az = 15; az < 360; az += 30) {
+      skyColor(key, az, el).forEach((v, c) => (sum[c]! += v * share));
+      total += share;
+    }
+  }
+  return sum.map((v) => v / total) as unknown as Rgb;
+}
+
+/** 水の中から返る光。空から届く光に比例して明るくなる（上限は見た目） */
+export function deepWater(key: SkyKey): Rgb {
+  const night = skyOverhead('night');
+  const now = skyOverhead(key);
+  return DEEP_NIGHT.map((v, c) => v * Math.min(DEEP_LIFT, now[c]! / night[c]!)) as unknown as Rgb;
+}
+
 /** 表の縦の位置（0〜1）と仰角（度）の関係。シェーダーの skyAt()（optics.ts）と対 */
 export function elevationAt(v: number): number {
   return (Math.asin(Math.min(1, v * v)) * 180) / Math.PI;

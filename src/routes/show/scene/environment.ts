@@ -8,7 +8,7 @@ import { ROUTES } from './harbor';
 import { polar } from './layout';
 import { createReflections, type SharedUniforms } from './reflections';
 import { skylineBands } from './roofline';
-import { bakeSky, SKY_H, SKY_W, skyColor } from './sky';
+import { bakeSky, deepWater, SKY_H, SKY_W, skyColor } from './sky';
 import { createSkyline, createStarLayer, STREETS_FROM } from './skyline';
 import { makeStars, STAR_COUNT } from './stars';
 import { bakeWaves, WAVE_SIZE } from './waves';
@@ -202,6 +202,7 @@ export function createEnvironment(o: {
     reflections.uniforms.uShine.value = light.shine;
     skyline.setLights(light.windows, light.ground);
     skyline.ambient.copy(wallLight(key));
+    backdrop.uniforms.uDeep.value.set(...deepWater(key));
   };
   setSky('night');
 

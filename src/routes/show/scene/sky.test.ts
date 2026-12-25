@@ -2,10 +2,32 @@ import { describe, expect, it } from 'vitest';
 import { SKIES } from '~/lib/formations';
 import type { SkyKey } from '~/types/formations';
 import { screenValue } from './glsl';
-import { bakeSky, elevationAt, type Rgb, SKY_H, SKY_W, skyColor, wrapDegrees } from './sky';
+import {
+  bakeSky,
+  deepWater,
+  elevationAt,
+  type Rgb,
+  SKY_H,
+  SKY_W,
+  skyColor,
+  wrapDegrees,
+} from './sky';
 
 const KEYS: SkyKey[] = ['night', 'twilight', 'dawn'];
 const luminance = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+describe('deepWater', () => {
+  it('水の中から返る光は、夜明けと黄昏では夜より明るい（真下を見たときに黒く抜けない）', () => {
+    const [night, twilight, dawn] = KEYS.map((key) => luminance(deepWater(key)));
+    expect(dawn!).toBeGreaterThan(night! * 2);
+    expect(twilight!).toBeGreaterThan(night!);
+    for (const key of KEYS) {
+      const [r, g, b] = deepWater(key);
+      // どの空でも、頭の上の空より暗い。海が自分で光っては見えない
+      expect(luminance([r, g, b])).toBeLessThan(luminance(skyColor(key, 0, 90)));
+    }
+  });
+});
 
 describe('skyColor', () => {
   it('is warmer and brighter above the city than over the open sea at night', () => {

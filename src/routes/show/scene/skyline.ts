@@ -30,11 +30,14 @@ varying vec2 vUv;
 varying vec3 vBase;
 varying vec2 vLit; // 窓明かりの強さ、高さ m（STREETS では、陸に敷く灯の強さと、並びを描く割合）
 varying vec4 vRim; // 左・右・上・下の輪郭で 0、反対の端で 1。輪郭でない側は全部 1
+varying float vSeen; // 船の見える割合。航路の端で薄れる。動かない物は 1
 ${SKY_LOOKUP}
 ${SHIP_DRIFT}
 void main() {
   vec3 at = position;
-  at.xz += shipDrift(aRoute).xy;
+  vec3 drift = shipDrift(aRoute);
+  at.xz += drift.xy;
+  vSeen = drift.z;
   vec3 ray = at - cameraPosition;
   float far = length(ray);
   float air = exp(-far / ${HAZE_M.toFixed(1)});
@@ -72,6 +75,7 @@ varying vec2 vUv;
 varying vec3 vBase;
 varying vec2 vLit;
 varying vec4 vRim;
+varying float vSeen;
 ${TO_SCREEN}
 ${DITHER}
 #ifdef STREETS
@@ -102,7 +106,7 @@ void main() {
   // 輪郭をなじませる。描画の設定の antialias は、画面全体の画素を増やすので使わない。ここは輪郭の 1 画素だけで済む
   vec4 rim = vRim / max(fwidth(vRim), 1e-5);
   float cover = min(min(rim.x, rim.y), min(rim.z, rim.w)) / (2.0 * ${RIM});
-  gl_FragColor = vec4(toScreen(c) + dither(), min(cover, 1.0));
+  gl_FragColor = vec4(toScreen(c) + dither(), min(cover, 1.0) * vSeen);
 }
 `;
 
