@@ -42,6 +42,8 @@ test.describe('Choreography editor', () => {
     await page.getByRole('button', { name: '一時停止' }).click();
     await page.waitForTimeout(300);
     const canvas = page.locator('.ch-preview canvas');
+    // 舞台はページの表示のあとで作るので、最初の 1 コマが描かれるのを待つ
+    await expect(canvas).toBeVisible({ timeout: 15_000 });
     const before = await canvas.screenshot();
 
     // 演目 1 は 0〜42 秒（全体の約 11%）。その内側の 5% 地点へシークする（演目は変わらない）
