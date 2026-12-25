@@ -51,13 +51,27 @@ test.describe('Show page keyboard shortcuts', () => {
     );
   });
 
-  test('Space toggles the play/pause button aria-pressed state', async ({ page }) => {
+  test('Space switches the play button between 一時停止 and 再生', async ({ page }) => {
     await page.goto('/');
-    const playBtn = page.getByRole('button', { name: /一時停止|再生/ }).first();
-    await expect(playBtn).toBeVisible();
-    const initial = await playBtn.getAttribute('aria-pressed');
+    const pause = page.getByRole('button', { name: '一時停止 (Space)' });
+    await expect(pause).toBeVisible();
     await page.keyboard.press(' ');
-    await expect(playBtn).not.toHaveAttribute('aria-pressed', initial ?? 'true');
+    await expect(pause).toHaveCount(0);
+    await page.keyboard.press(' ');
+    await expect(pause).toBeVisible();
+  });
+
+  test('the skip link goes past the menu, straight to the controls', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('toolbar', { name: '再生コントロール' })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: '操作欄へスキップ' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: /前の演目/ })).toBeFocused();
+    // 押すだけのボタンの上では、矢印は演目の移動に使える
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('button', { name: /演目を選ぶ/ })).toContainText('2/9');
   });
 
   test('C cycles camera modes and the view pill offers a way back', async ({ page }) => {
@@ -70,7 +84,7 @@ test.describe('Show page keyboard shortcuts', () => {
     await expect(pill).toContainText('機体目線');
     await expect(pill).toContainText(/AS-\d{3}/);
 
-    await page.getByRole('button', { name: '観客の視点に戻る' }).click();
+    await page.getByRole('button', { name: '観客席に戻る' }).click();
     await expect(pill).toHaveCount(0);
 
     // 観客席 → 機体 → 一周 → 観客席。機体の操作は機体目線のときだけ出る

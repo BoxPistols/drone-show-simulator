@@ -189,6 +189,18 @@ describe('<FleetPage> 一覧', () => {
 });
 
 describe('<FleetPage> 整備', () => {
+  it('保存できないときは「整備に入れました」と言わず、保存できなかったと知らせる', async () => {
+    const user = userEvent.setup();
+    renderPage('/fleet?id=AS-001');
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceeded');
+    });
+    await user.click(within(drawer()!).getByRole('button', { name: '整備に入れる' }));
+    expect(screen.getByText(/^保存できませんでした/)).toBeInTheDocument();
+    expect(screen.queryByText(/整備に入れました/)).not.toBeInTheDocument();
+    spy.mockRestore();
+  });
+
   it('整備に入れると件数・格子・記録が変わり、開き直しても残る', async () => {
     const user = userEvent.setup();
     const { unmount } = renderPage('/fleet?id=AS-001');

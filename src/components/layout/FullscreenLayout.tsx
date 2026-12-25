@@ -11,10 +11,11 @@ export function FullscreenLayout() {
   useDarkStage();
   return (
     <>
-      <a href="#main" className="skip-link">
-        メインコンテンツへスキップ
+      {/* メニューも舞台の上（main の中）にあるので、飛び先は操作欄（TransportBar）にする */}
+      <a href="#show-controls" className="skip-link">
+        操作欄へスキップ
       </a>
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         <Outlet />
       </main>
     </>

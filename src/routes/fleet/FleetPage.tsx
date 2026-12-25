@@ -6,6 +6,7 @@ import { saveFile } from '~/hooks/download';
 import { isImeKey } from '~/hooks/ime';
 import { maintenanceLog, type MaintChange } from '~/hooks/maintenance';
 import { useFleet } from '~/hooks/useFleet';
+import { SAVE_FAILED } from '~/hooks/usePersistedState';
 import { useToast } from '~/hooks/useToast';
 import { useToday } from '~/hooks/useToday';
 import { useUrlState } from '~/hooks/useUrlState';
@@ -128,7 +129,10 @@ export function FleetPage() {
 
   const toggleMaint = (d: Drone) => {
     const status = d.status === 'maint' ? 'standby' : 'maint';
-    setMaintenance(d.id, status);
+    if (!setMaintenance(d.id, status)) {
+      showToast(SAVE_FAILED);
+      return;
+    }
     showToast(
       status === 'maint' ? `${d.id} を整備に入れました` : `${d.id} の整備を終え、待機に戻しました`
     );

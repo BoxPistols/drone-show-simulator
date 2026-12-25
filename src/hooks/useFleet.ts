@@ -14,8 +14,8 @@ interface Fleet {
   stats: FleetStats;
   /** この端末で変えた整備の状態（変えていない機体は入らない） */
   changes: MaintChanges;
-  /** 整備に入れる（maint）か、整備を終えて待機に戻す（standby） */
-  setMaintenance: (id: string, status: MaintChange['status']) => void;
+  /** 整備に入れる（maint）か、整備を終えて待機に戻す（standby）。保存できたら true */
+  setMaintenance: (id: string, status: MaintChange['status']) => boolean;
 }
 
 /**

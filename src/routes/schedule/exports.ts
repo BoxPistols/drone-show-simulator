@@ -106,7 +106,7 @@ export function toIcs(e: ScheduleEvent, now: Date): string {
   return lines.map((l) => icsFold(l) + '\r\n').join('');
 }
 
-/** 担当に送る招集の文面 */
+/** 担当に送る招集の文面。担当が決まっていなければ（crew が空）、担当と返事の行を省く */
 export function inviteText(
   e: ScheduleEvent,
   crew: readonly (Pick<CrewMember, 'name' | 'role'> & { status: CrewStatus })[],
@@ -118,7 +118,7 @@ export function inviteText(
     `日時：${formatDay(e.date, today)} ${timeRange(e)}`,
     e.venue && `場所：${e.venue}`,
     e.drones && `機体：${String(e.drones)}機`,
-    `担当：${crew.map((c) => `${c.name}（${c.role}）`).join('、')}`,
+    crew.length > 0 && `担当：${crew.map((c) => `${c.name}（${c.role}）`).join('、')}`,
     waiting.length > 0 && `返事をお願いします：${waiting.map((c) => c.name).join('、')}`,
     e.notes && `メモ：${e.notes}`,
   ]

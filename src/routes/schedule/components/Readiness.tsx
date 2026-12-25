@@ -16,7 +16,8 @@ export function Readiness({ event, today, flyable, checks }: Props) {
   const items = checksOf(event, today, checks);
   const done = items.filter((i) => i.done).length;
   const late = items.some((i) => i.late);
-  const { drones } = event;
+  // 整備では飛ばさないので、飛ばせる数は出さない
+  const drones = event.type === 'maint' ? undefined : event.drones;
   return (
     <>
       {drones !== undefined && (

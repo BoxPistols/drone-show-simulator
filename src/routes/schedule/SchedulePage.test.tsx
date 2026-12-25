@@ -176,6 +176,71 @@ describe('<SchedulePage> 予定の追加・編集・削除', () => {
     expect(panel().queryByText(/足りません/)).not.toBeInTheDocument();
   });
 
+  it('自分で足した予定には、架空の担当を出さない。招集の文面にも書かない', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    renderPage('/schedule?date=2026-04-25');
+    expect(panel().getByRole('heading', { name: /^担当（見本）/ })).toBeInTheDocument();
+    const form = openForm();
+    fireEvent.change(form.getByLabelText('名前'), { target: { value: '港の夜' } });
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    expect(panel().queryByText('森 亮太')).not.toBeInTheDocument();
+    fireEvent.click(panel().getByRole('button', { name: '招集の文面をコピー' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('【招集】港の夜'));
+    expect(writeText).not.toHaveBeenCalledWith(expect.stringMatching(/担当|返事/));
+    vi.unstubAllGlobals();
+  });
+
+  it('整備では、はじめの値が整備向きになり、飛ばせる数とは比べない', () => {
+    renderPage();
+    const form = openForm();
+    const value = (label: string) => form.getByLabelText<HTMLInputElement>(label).value;
+    fireEvent.click(form.getByRole('radio', { name: '整備' }));
+    expect([value('開始'), value('長さ'), value('機体の数')]).toEqual(['10:00', '60', '']);
+    // 自分で変えた欄は、種類を替えても残る
+    fireEvent.change(form.getByLabelText('長さ'), { target: { value: '45' } });
+    fireEvent.click(form.getByRole('radio', { name: '本番' }));
+    expect([value('開始'), value('長さ'), value('機体の数')]).toEqual(['19:00', '45', '660']);
+    fireEvent.click(form.getByRole('radio', { name: '整備' }));
+
+    fireEvent.change(form.getByLabelText('名前'), { target: { value: '全機の点検' } });
+    fireEvent.change(form.getByLabelText('機体の数'), { target: { value: '660' } });
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    expect(panel().getByText('660機を点検')).toBeInTheDocument();
+    expect(panel().queryByText(/足りません/)).not.toBeInTheDocument();
+    expect(document.querySelector('.sc-ready')).toHaveTextContent(/^あと2日確認 0 \/ 3$/);
+  });
+
+  it('別の月を見ながら追加すると、見ている月の日付から始まる', () => {
+    renderPage();
+    const firstDate = () => {
+      const { value } = openForm().getByLabelText<HTMLInputElement>('日付');
+      fireEvent.click(screen.getByRole('button', { name: 'やめる' }));
+      return value;
+    };
+    expect(firstDate()).toBe('2026-04-21');
+    fireEvent.click(screen.getByRole('button', { name: '次の月' }));
+    expect(firstDate()).toBe('2026-05-01');
+    fireEvent.click(day('2026-05-09'));
+    fireEvent.click(screen.getByRole('button', { name: '前の月' }));
+    expect(firstDate()).toBe('2026-04-19'); // 今月に戻ったら今日
+  });
+
+  it('保存できないときは「保存しました」と言わない', () => {
+    renderPage();
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceeded');
+    });
+    const form = openForm();
+    fireEvent.change(form.getByLabelText('名前'), { target: { value: '港の夜' } });
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    expect(screen.getByRole('status')).toHaveTextContent('保存できませんでした');
+    spy.mockRestore();
+  });
+
   it('Enter だけでは保存せず、⌘ か Ctrl と一緒なら保存する。変換中は保存しない', () => {
     renderPage();
     const name = openForm().getByLabelText('名前');

@@ -37,7 +37,9 @@ export function EventDetail({
   const [confirming, setConfirming] = useState(false);
   const meta = TYPE_META[event.type];
   const upcoming = event.date >= today;
-  const short = Math.max(0, (event.drones ?? 0) - flyable);
+  // 整備では飛ばさないので、飛ばせる数とは比べない
+  const flies = event.type !== 'maint';
+  const short = flies ? Math.max(0, (event.drones ?? 0) - flyable) : 0;
 
   return (
     <article className="sc-event" aria-labelledby="sc-event-title">
@@ -66,9 +68,11 @@ export function EventDetail({
         {event.drones !== undefined && (
           <li>
             <Icon name="drone" size={18} />
-            {event.drones}機を使う
+            {event.drones}機を{flies ? '使う' : '点検'}
             {/* 足りないときは、下の知らせに不足の数が出る */}
-            {upcoming && short <= 0 && <span className="sub">飛ばせるのは {flyable}機</span>}
+            {upcoming && flies && short === 0 && (
+              <span className="sub">飛ばせるのは {flyable}機</span>
+            )}
           </li>
         )}
         {event.audience !== undefined && (
@@ -91,7 +95,7 @@ export function EventDetail({
       )}
 
       <div className="sc-links">
-        {event.type === 'maint' ? (
+        {!flies ? (
           <Link className="ui-btn" to="/fleet?filter=maint">
             <Icon name="wrench" />
             整備中の機体を見る

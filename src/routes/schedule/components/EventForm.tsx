@@ -17,15 +17,36 @@ type Draft = Record<
 };
 type Errors = Partial<Record<keyof Draft, string>>;
 
+/** 新しい予定の、種類ごとのはじめの値（長さは分）と、欄に出す例 */
+const FLIGHT = { time: '19:00', drones: String(DRONE_COUNT), title: '港の灯', venue: '港の公園' };
+const START: Readonly<
+  Record<EventType, Pick<Draft, 'time' | 'duration' | 'drones' | 'title' | 'venue'>>
+> = {
+  show: { ...FLIGHT, duration: '12' },
+  rehearsal: { ...FLIGHT, duration: '30', title: '通し稽古' },
+  // 整備は昼に行い、飛ばさない。対象の数は決まっていないことが多いので空にする
+  maint: { time: '10:00', duration: '60', drones: '', title: '公演後の点検', venue: '格納庫' },
+};
+
+/** 種類を替える。はじめの値のまま触っていない欄は、新しい種類の値に替える */
+function withType(d: Draft, type: EventType): Draft {
+  const next = { ...d, type };
+  for (const key of ['time', 'duration', 'drones'] as const) {
+    if (d[key] === START[d.type][key]) next[key] = START[type][key];
+  }
+  return next;
+}
+
 function toDraft(date: string, event: ScheduleEvent | null): Draft {
+  const start = START.show;
   return {
     type: event?.type ?? 'show',
     title: event?.title ?? '',
     date: event?.date ?? date,
-    time: event?.time ?? '19:00',
-    duration: String(event?.duration ?? 12),
+    time: event?.time ?? start.time,
+    duration: String(event?.duration ?? start.duration),
     venue: event?.venue ?? '',
-    drones: event ? String(event.drones ?? '') : String(DRONE_COUNT),
+    drones: event ? String(event.drones ?? '') : start.drones,
     notes: event?.notes ?? '',
   };
 }
@@ -141,21 +162,21 @@ export function EventForm({ date, event, onSave, onCancel }: Props) {
               type="radio"
               name={`${uid}-type`}
               checked={draft.type === t}
-              onChange={() => set({ type: t })}
+              onChange={() => (event ? set({ type: t }) : setDraft((prev) => withType(prev, t)))}
             />
             <Icon name={TYPE_META[t].icon} size={18} />
             {TYPE_META[t].label}
           </label>
         ))}
       </div>
-      {field('title', '名前', { placeholder: '例 港の灯', maxLength: 60 })}
+      {field('title', '名前', { placeholder: `例 ${START[draft.type].title}`, maxLength: 60 })}
       <div className="ef-row">
         {field('date', '日付', { type: 'date' })}
         {field('time', '開始', { type: 'time' })}
         {field('duration', '長さ', { inputMode: 'numeric' }, <span className="unit">分</span>)}
       </div>
       <div className="ef-row">
-        {field('venue', '場所', { placeholder: '例 港の公園', maxLength: 60 })}
+        {field('venue', '場所', { placeholder: `例 ${START[draft.type].venue}`, maxLength: 60 })}
         {field('drones', '機体の数', { inputMode: 'numeric' }, <span className="unit">機</span>)}
       </div>
       {field('notes', 'メモ', { maxLength: 200 })}

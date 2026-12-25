@@ -5,7 +5,7 @@ import { buildSampleEvents, type CrewStatus, type ScheduleEvent } from '~/data/s
 import { formatDay, formatDistance, isDateKey } from '~/hooks/dates';
 import { saveFile } from '~/hooks/download';
 import { useFleet } from '~/hooks/useFleet';
-import { usePersistedState } from '~/hooks/usePersistedState';
+import { SAVE_FAILED, usePersistedState } from '~/hooks/usePersistedState';
 import { useToast } from '~/hooks/useToast';
 import { useToday } from '~/hooks/useToday';
 import { useUrlState } from '~/hooks/useUrlState';
@@ -85,32 +85,42 @@ export function SchedulePage() {
   const prevEvent = [...events].reverse().find((e) => e.date < date);
   const nextEvent = events.find((e) => e.date > date);
 
+  /** 変えて保存し、結果を知らせる */
+  const change = (next: (prev: ScheduleStore) => ScheduleStore, done?: string) => {
+    if (!setStore(next)) showToast(SAVE_FAILED);
+    else if (done) showToast(done);
+  };
+
+  /** 「予定を追加」の、はじめの日付。別の月を見ているときは、見ている月の日にする */
+  const newDate = monthOf(date) === month ? date : month === monthOf(today) ? today : `${month}-01`;
+
   const saveEvent = (saved: ScheduleEvent) => {
-    setStore((prev) => ({
-      ...prev,
-      events: [...prev.events.filter((e) => e.id !== saved.id), saved],
-    }));
+    change(
+      (prev) => ({ ...prev, events: [...prev.events.filter((e) => e.id !== saved.id), saved] }),
+      `「${saved.title}」を保存しました`
+    );
     setForm(null);
     select(saved.date);
     setEventId(saved.id);
-    showToast(`「${saved.title}」を保存しました`);
   };
 
   const deleteEvent = (target: ScheduleEvent) => {
-    setStore((prev) => ({ ...prev, events: prev.events.filter((e) => e.id !== target.id) }));
+    change(
+      (prev) => ({ ...prev, events: prev.events.filter((e) => e.id !== target.id) }),
+      `「${target.title}」を削除しました`
+    );
     // 削除した後も同じ日に留まる
     select(date);
-    showToast(`「${target.title}」を削除しました`);
   };
 
   const setCheck = (id: string, item: string, done: boolean) =>
-    setStore((prev) => ({
+    change((prev) => ({
       ...prev,
       checks: { ...prev.checks, [id]: { ...prev.checks[id], [item]: done } },
     }));
 
   const setCrew = (id: string, name: string, status: CrewStatus) =>
-    setStore((prev) => ({
+    change((prev) => ({
       ...prev,
       crew: { ...prev.crew, [id]: { ...prev.crew[id], [name]: status } },
     }));
@@ -127,7 +137,7 @@ export function SchedulePage() {
         <button
           type="button"
           className="ui-btn primary"
-          onClick={() => setForm({ date, event: null })}
+          onClick={() => setForm({ date: newDate, event: null })}
         >
           <Icon name="plus" />
           予定を追加
@@ -151,7 +161,10 @@ export function SchedulePage() {
               <input
                 type="checkbox"
                 checked={!store.hideSample}
-                onChange={(e) => setStore((prev) => ({ ...prev, hideSample: !e.target.checked }))}
+                onChange={(e) => {
+                  const hideSample = !e.target.checked;
+                  change((prev) => ({ ...prev, hideSample }));
+                }}
               />
               見本の予定を出す
             </label>

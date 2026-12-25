@@ -11,10 +11,15 @@ interface Props {
   onChange: (name: string, status: CrewStatus) => void;
 }
 
-/** 当日の担当。返事は押すたびに切り替わり、予定ごとに保存する */
+/**
+ * 当日の担当。名前は架空なので、見本の予定にだけ出す（自分で足した予定では、招集の文面だけを作る）。
+ * 返事は押すたびに切り替わり、予定ごとに保存する
+ */
 export function CrewList({ event, today, saved, onChange }: Props) {
   const { show: showToast } = useToast();
-  const crew = CREW.map((c) => ({ ...c, status: crewStatus(event, c, today, saved?.[c.name]) }));
+  const crew = event.sample
+    ? CREW.map((c) => ({ ...c, status: crewStatus(event, c, today, saved?.[c.name]) }))
+    : [];
   const joined = crew.filter((c) => c.status === 'CONFIRMED').length;
 
   const copyInvite = () => {
@@ -27,10 +32,18 @@ export function CrewList({ event, today, saved, onChange }: Props) {
     );
   };
 
+  const copyButton = (
+    <button type="button" className="ui-btn sc-wide" onClick={copyInvite}>
+      <Icon name="copy" />
+      招集の文面をコピー
+    </button>
+  );
+  if (crew.length === 0) return <section>{copyButton}</section>;
+
   return (
     <section>
       <h4>
-        担当
+        担当（見本）
         <span className="sc-count">
           {joined} / {crew.length} 名が参加
         </span>
@@ -58,10 +71,7 @@ export function CrewList({ event, today, saved, onChange }: Props) {
           );
         })}
       </ul>
-      <button type="button" className="ui-btn sc-wide" onClick={copyInvite}>
-        <Icon name="copy" />
-        招集の文面をコピー
-      </button>
+      {copyButton}
     </section>
   );
 }
