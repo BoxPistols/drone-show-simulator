@@ -11,6 +11,7 @@ const STAGE: ReadonlyArray<readonly [string, string]> = [
   ['ホイール・2 本の指', '近づく / 離れる'],
   ['機体を押す', 'その機体に乗る'],
   ['Shift ＋ クリック', 'その機体を小窓に足す'],
+  ['空いた所を 2 回押す', '演目の正面へ戻る'],
 ];
 
 const KEYS: ReadonlyArray<readonly [string, string]> = [
@@ -23,6 +24,7 @@ const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['[ ]', '前 / 次の番号の機体に乗る'],
   ['Shift ＋ 矢印', '見る向きを変える'],
   ['PageUp・PageDown', '近づく / 離れる'],
+  ['Home', '演目の正面へ戻る'],
   ['H', '操作欄を隠す / 出す'],
   ['T', '演出設定'],
   ['F', '全画面'],

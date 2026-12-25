@@ -6,17 +6,18 @@
  */
 import { FORMATIONS } from '~/lib/formations';
 import type { FormationId } from '~/types/formations';
+import { SEAT } from '../scene/layout';
 import type { CameraMode } from '../types';
 import { minJerk } from './flock';
 
 /** 注視点の高さ（m）。編隊（高さ 5〜135m）の中ほどより少し下を見て、海面の映り込みまで画面に入れる */
 export const LOOK_Y = 45;
-/** 観客の目の高さ（m）。岸壁の上に立つ高さの目安 */
-export const EYE_Y = 6;
+/** 観客の目の高さ（m） */
+export const EYE_Y = SEAT.eye;
 /** カメラはこれより低くしない（m）。海面（y=0）の下に潜らせない */
 export const MIN_EYE_Y = 2;
 /** 既定の距離（m） */
-export const BASE_DIST = 320;
+export const BASE_DIST = SEAT.distance;
 /** 観客視点の画角と、機体目線の画角（度、縦）。機体目線は広めにして、近くの機体と編隊の両方を入れる */
 export const FOV_ORBIT = 45;
 export const FOV_DRONE = 75;

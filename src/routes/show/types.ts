@@ -72,14 +72,3 @@ export interface HudInfo {
   /** 現在の描画解像度（devicePixelRatio 換算） */
   dpr: number;
 }
-
-export interface ShowControls {
-  setPalette: (key: PaletteKey) => void;
-  setSky: (key: SkyKey) => void;
-  toggle: (key: ToggleKey) => void;
-  setDroneSize: (n: number) => void;
-  setSpeed: (n: SpeedStep) => void;
-  cycleSpeed: (dir: 1 | -1) => void;
-  togglePlay: () => void;
-  seekToFormation: (i: number) => void;
-}

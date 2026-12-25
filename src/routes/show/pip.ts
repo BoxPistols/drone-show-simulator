@@ -3,6 +3,8 @@
  * 配置・上限・負荷に応じた間引きをここで決め、描画側（useDroneShow）と画面側（ShowPage）が同じ答えを使う。
  */
 
+import { GAP_MS, LONGEST_FRAME_MS } from './hooks/resolution';
+
 export const MAX_PIPS = 4;
 /** 狭い画面（スマートフォン縦持ち）では 2 つまで */
 export const MAX_PIPS_COMPACT = 2;
@@ -135,6 +137,8 @@ export function shouldUpdatePip(frame: number, slot: number, interval: number): 
 
 export interface PipBudgetOptions {
   windowFrames?: number;
+  /** 1 窓の長さの上限（ms）。遅い端末では、フレーム数がそろうのを待たずに判定する */
+  windowMs?: number;
   warmupMs?: number;
   upgradeCooldownMs?: number;
   maxUpgrades?: number;
@@ -153,15 +157,19 @@ export interface PipBudget {
 const ABSOLUTE_SLOW_MS = 40;
 const MIN_SLOW_MS = 24;
 const MIN_FAST_MS = 18;
+/** 時間で区切った窓にも、最低これだけのフレームを入れる */
+const MIN_WINDOW_FRAMES = 8;
 
 export function createPipBudget(opts: PipBudgetOptions, startedAt: number): PipBudget {
   const windowFrames = opts.windowFrames ?? 60;
+  const windowMs = opts.windowMs ?? 3000;
   const warmupMs = opts.warmupMs ?? 1500;
   const cooldown = opts.upgradeCooldownMs ?? 8000;
   const maxUpgrades = opts.maxUpgrades ?? 3;
 
   let level = 0;
   let acc = 0;
+  let spent = 0;
   let n = 0;
   const samples = new Float64Array(windowFrames);
   // 表示装置のリフレッシュ間隔の推定（窓の速いほうから 10% の位置の最小値）。resolution.ts と同じ考え方
@@ -184,16 +192,19 @@ export function createPipBudget(opts: PipBudgetOptions, startedAt: number): PipB
     push(dtMs, now, requested) {
       if (requested <= 0) return null;
       if (now - startedAt < warmupMs) return null;
-      if (dtMs <= 0 || dtMs > 250) return null;
+      if (dtMs <= 0 || dtMs >= GAP_MS) return null;
       samples[n] = dtMs;
-      acc += dtMs;
+      acc += Math.min(dtMs, LONGEST_FRAME_MS);
+      spent += dtMs;
       n++;
-      if (n < windowFrames) return null;
+      const enough = n >= windowFrames || (spent >= windowMs && n >= MIN_WINDOW_FRAMES);
+      if (!enough) return null;
       const avg = acc / n;
       const sorted = Array.from(samples.subarray(0, n)).sort((a, b) => a - b);
       const p10 = sorted[Math.floor(n * 0.1)]!;
       if (p10 >= 4 && p10 < refreshMs) refreshMs = p10;
       acc = 0;
+      spent = 0;
       n = 0;
       const base = Number.isFinite(refreshMs) ? refreshMs : 1000 / 60;
       const slowMs = Math.max(base * 1.5, MIN_SLOW_MS);

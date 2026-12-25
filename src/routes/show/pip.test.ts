@@ -193,6 +193,15 @@ describe('createPipBudget', () => {
     expect(b.current(1).allowed).toBe(1);
   });
 
+  it('judges a very slow device by time instead of waiting for 60 frames', () => {
+    const b = createPipBudget({ warmupMs: 0 }, 0);
+    // 200ms ずつなら 15 枚（3 秒）で 1 段
+    feed(b, 200, 14, 0);
+    expect(b.level).toBe(0);
+    feed(b, 200, 1, 2800);
+    expect(b.level).toBe(1);
+  });
+
   it('does nothing when no PiP is requested', () => {
     const b = createPipBudget({ windowFrames: 10, warmupMs: 0 }, 0);
     feed(b, 80, 50, 0, 0);
