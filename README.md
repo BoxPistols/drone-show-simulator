@@ -251,9 +251,9 @@ src/
 | `pnpm lint` | ESLint (`--max-warnings=0`) |
 | `pnpm lint:fix` | ESLint + autofix |
 | `pnpm format` / `format:check` | Prettier |
-| `pnpm test` | Vitest (865 件) |
+| `pnpm test` | Vitest (905 件) |
 | `pnpm test:watch` / `test:coverage` | watch / カバレッジ |
-| `pnpm test:e2e` | Playwright E2E (53 件, chromium) |
+| `pnpm test:e2e` | Playwright E2E (54 件, chromium) |
 | `pnpm test:e2e:install` | chromium ブラウザ初回取得 |
 | `pnpm test:e2e:ui` | Playwright UI モード |
 | `pnpm replay <file>` | flightpath JSON の CLI 再生デモ |
