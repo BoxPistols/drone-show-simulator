@@ -303,7 +303,7 @@ export function WebglNotice({ failure, userAgent, maxTouchPoints }: Props) {
       </details>
 
       <form method="dialog">
-        <button type="submit" className="webgl-notice-close" onClick={() => setOpen(false)}>
+        <button type="submit" className="ui-btn" onClick={() => setOpen(false)}>
           閉じる
         </button>
       </form>

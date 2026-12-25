@@ -169,7 +169,7 @@ export function createCameraRig(
   const user = { lon: 0, tilt: 0, zoom: 1, returning: false };
   /** 目標に追いついていく、いまの値 */
   const cur = { lon: auto.lon, lat: 0, dist: fitDistance(viewW, viewH, inset) };
-  // ---- 360° ----
+  // ---- 一周 ----
   const fly = { lon: 0, tilt: 0, t: 0 };
   // ---- 機体目線。aim は編隊の中心への向き、look は利用者の見回し ----
   const aim = { theta: 0, phi: 0 };

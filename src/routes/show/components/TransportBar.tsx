@@ -1,153 +1,186 @@
-import { memo } from 'react';
-import type { SpeedStep } from '../types';
-import { fmtSpeed } from '../utils';
+import { Fragment, memo } from 'react';
+import type { ComputedFormation } from '~/types/formations';
+import type { CameraMode, HudInfo, SpeedStep } from '../types';
+import { fmtSpeed, fmtTime } from '../utils';
+import type { BarKind, ViewControlKind } from './hudLayout';
+import { ProgrammeBar } from './ProgrammeBar';
+import { ShowIcon } from './ShowIcon';
+import { type Store, useStoreValue } from './store';
+import { ViewControl } from './ViewControl';
 
 interface Props {
+  /** 1 段・2 段・帯なし */
+  kind: BarKind;
+  viewKind: ViewControlKind;
+  /** 設定のボタンに文字を添えるか */
+  settingsText: boolean;
+  formations: readonly ComputedFormation[];
+  currentIndex: number;
+  totalTime: number;
+  hud: Store<HudInfo>;
   playing: boolean;
   speed: SpeedStep;
-  tweaksOpen: boolean;
+  camera: CameraMode;
+  settingsOpen: boolean;
+  /** 全画面にできない環境（iPhone など）では null。ボタンを出さない */
+  fullscreen: boolean | null;
   onPlayToggle: () => void;
   onPrev: () => void;
   onNext: () => void;
-  onSpeedCycle: (dir: 1 | -1) => void;
+  onSeek: (i: number) => void;
+  onCameraChange: (mode: CameraMode) => void;
+  onCameraCycle: () => void;
+  onSettings: (opener: HTMLElement) => void;
   onFullscreen: () => void;
-  onScreenshot: () => void;
-  onTweaks: () => void;
-  musicOn: boolean;
-  onMusic: () => void;
 }
 
-const ICON = {
-  width: 16,
-  height: 16,
-  viewBox: '0 0 16 16',
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: 1.6,
-  strokeLinecap: 'round',
-  strokeLinejoin: 'round',
-  'aria-hidden': true,
-} as const;
+/** 経過時間。秒が変わったときだけ描き直す */
+function Clock({ hud, total }: { hud: Store<HudInfo>; total: number }) {
+  const sec = useStoreValue(hud, (h) => Math.floor(h.time));
+  return (
+    <span className="now-time">
+      <span className="show-vh">経過時間 </span>
+      {fmtTime(sec)}
+      <span className="now-total"> / {fmtTime(total)}</span>
+    </span>
+  );
+}
 
+/**
+ * 下の操作欄。再生・演目の帯・視点・設定・全画面を 1 つにまとめる。
+ * 並べ方（1 段か 2 段か）は hudLayout が画面の大きさから決める。読み上げと Tab の順は見た目の順と同じにする。
+ */
 export const TransportBar = memo(function TransportBar({
+  kind,
+  viewKind,
+  settingsText,
+  formations,
+  currentIndex,
+  totalTime,
+  hud,
   playing,
   speed,
-  tweaksOpen,
+  camera,
+  settingsOpen,
+  fullscreen,
   onPlayToggle,
   onPrev,
   onNext,
-  onSpeedCycle,
+  onSeek,
+  onCameraChange,
+  onCameraCycle,
+  onSettings,
   onFullscreen,
-  onScreenshot,
-  onTweaks,
-  musicOn,
-  onMusic,
 }: Props) {
-  return (
-    <div className="transport" role="toolbar" aria-label="再生コントロール">
+  const current = formations[currentIndex];
+
+  const transport = (
+    <div className="bar-transport">
       <button
         type="button"
-        className="t-btn"
+        className="bar-btn"
         onClick={onPrev}
         aria-label="前の演目 (←)"
-        title="前の演目 ・ ←"
+        title="前の演目（←）"
       >
-        <svg {...ICON}>
-          <path d="M12 3 L5 8 L12 13 Z M4 3 L4 13" />
-        </svg>
+        <ShowIcon name="skipPrev" />
       </button>
       <button
         type="button"
-        className="t-btn play"
+        className="bar-play"
         onClick={onPlayToggle}
         aria-label={playing ? '一時停止 (Space)' : '再生 (Space)'}
         aria-pressed={playing}
-        title="再生 / 一時停止 ・ Space"
+        title={playing ? '一時停止（Space）' : '再生（Space）'}
       >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-          {playing ? (
-            <path d="M4 3 L7 3 L7 13 L4 13 Z M9 3 L12 3 L12 13 L9 13 Z" />
-          ) : (
-            <path d="M4 3 L13 8 L4 13 Z" />
-          )}
-        </svg>
+        <ShowIcon name={playing ? 'pause' : 'play'} size={26} />
       </button>
       <button
         type="button"
-        className="t-btn"
+        className="bar-btn"
         onClick={onNext}
         aria-label="次の演目 (→)"
-        title="次の演目 ・ →"
+        title="次の演目（→）"
       >
-        <svg {...ICON}>
-          <path d="M4 3 L11 8 L4 13 Z M12 3 L12 13" />
-        </svg>
+        <ShowIcon name="skipNext" />
       </button>
+    </div>
+  );
+
+  const programme = (
+    <div className="bar-programme">
+      <p className="now">
+        <span className="now-name">{current?.jp}</span>
+        <span className="now-count">
+          {currentIndex + 1}/{formations.length}
+        </span>
+        {speed !== 1 && <span className="now-speed">速さ {fmtSpeed(speed)}</span>}
+        <Clock hud={hud} total={totalTime} />
+      </p>
+      {kind !== 'mini' && (
+        <ProgrammeBar
+          formations={formations}
+          currentIndex={currentIndex}
+          hud={hud}
+          onSeek={onSeek}
+        />
+      )}
+    </div>
+  );
+
+  const others = (
+    <div className="bar-others">
+      <ViewControl
+        kind={viewKind}
+        value={camera}
+        onChange={onCameraChange}
+        onCycle={onCameraCycle}
+      />
       <button
         type="button"
-        className="t-speed"
-        onClick={(e) => onSpeedCycle(e.shiftKey ? -1 : 1)}
-        aria-label={`再生速度 ${fmtSpeed(speed)} (+/-)`}
-        title="Click で変速 ・ Shift+Click で逆送り ・ +/−"
-      >
-        {fmtSpeed(speed)}
-      </button>
-      <button
-        type="button"
-        className={'t-btn' + (musicOn ? ' on' : '')}
-        onClick={onMusic}
-        aria-label={musicOn ? 'アンビエント音楽を止める (M)' : 'アンビエント音楽を流す (M)'}
-        aria-pressed={musicOn}
-        title="アンビエント音楽 ・ M"
-      >
-        <svg {...ICON} width="15" height="15">
-          <path d="M2.5 6.2v3.6h2.6L9 12.8V3.2L5.1 6.2Z" />
-          {musicOn ? (
-            <>
-              <path d="M11 5.6a3.2 3.2 0 0 1 0 4.8" />
-              <path d="M12.8 3.6a6 6 0 0 1 0 8.8" />
-            </>
-          ) : (
-            <path d="M11.2 6 14 9.9M14 6l-2.8 3.9" />
-          )}
-        </svg>
-      </button>
-      <button
-        type="button"
-        className={'t-btn' + (tweaksOpen ? ' on' : '')}
-        onClick={onTweaks}
+        className={`bar-btn${settingsText ? ' with-text' : ''}${settingsOpen ? ' on' : ''}`}
+        onClick={(e) => onSettings(e.currentTarget)}
         aria-label="演出設定 (T)"
-        aria-pressed={tweaksOpen}
-        title="演出設定 ・ T"
+        aria-expanded={settingsOpen}
+        aria-controls="tweaks-panel"
+        title="演出設定（T）"
       >
-        <svg {...ICON} width="15" height="15">
-          <circle cx="8" cy="8" r="2.4" />
-          <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
-        </svg>
+        <ShowIcon name="settings" />
+        {settingsText && <span>設定</span>}
       </button>
-      <button
-        type="button"
-        className="t-btn"
-        onClick={onFullscreen}
-        aria-label="全画面 (F)"
-        title="全画面 ・ F"
-      >
-        <svg {...ICON} width="14" height="14">
-          <path d="M2 6 V2 H6 M14 6 V2 H10 M2 10 V14 H6 M14 10 V14 H10" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        className="t-btn"
-        onClick={onScreenshot}
-        aria-label="スクリーンショット (S)"
-        title="スクリーンショット ・ S"
-      >
-        <svg {...ICON} width="14" height="14" strokeWidth={1.4}>
-          <path d="M3 5 H5 L6 3 H10 L11 5 H13 V13 H3 Z" />
-          <circle cx="8" cy="9" r="2.5" />
-        </svg>
-      </button>
+      {fullscreen !== null && (
+        <button
+          type="button"
+          className="bar-btn"
+          onClick={onFullscreen}
+          aria-label={fullscreen ? '全画面をやめる (F)' : '全画面 (F)'}
+          title={fullscreen ? '全画面をやめる（F）' : '全画面（F）'}
+        >
+          <ShowIcon name={fullscreen ? 'exitFullscreen' : 'fullscreen'} />
+        </button>
+      )}
+    </div>
+  );
+
+  // 2 段のときは帯が上の段に来る。key を付けて、並べ替えてもボタンの状態やフォーカスが失われないようにする
+  const parts =
+    kind === 'stack'
+      ? ([
+          ['programme', programme],
+          ['transport', transport],
+          ['others', others],
+        ] as const)
+      : ([
+          ['transport', transport],
+          ['programme', programme],
+          ['others', others],
+        ] as const);
+
+  return (
+    <div className="show-bar show-fade" role="toolbar" aria-label="再生コントロール">
+      {parts.map(([key, node]) => (
+        <Fragment key={key}>{node}</Fragment>
+      ))}
     </div>
   );
 });

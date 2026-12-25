@@ -271,7 +271,6 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
     // ---- 描画ループ ----
     let lastNow = performance.now();
     let lastHud = 0;
-    let frameCount = 0;
     let fps = 60;
     /** 前回の HUD 更新から描画したか。止まっているときは HUD も更新しない（React の再レンダリングを起こさない） */
     let renderedSinceHud = true;
@@ -353,7 +352,6 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
       if (needsRender) {
         render();
         needsRender = false;
-        frameCount++;
         renderedSinceHud = true;
         labelsDirty = true;
         if (dtMs > 0 && dtMs < 250) fps += (1000 / dtMs - fps) * 0.1;
@@ -390,9 +388,6 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
     function tellHud(state: ShowState, opts: Options) {
       opts.onHudTick({
         time: state.showTime,
-        alt: stage.top,
-        wind: 0,
-        frame: frameCount,
         fps: state.playing ? Math.round(fps) : 0,
         dpr,
       });

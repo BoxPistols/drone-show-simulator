@@ -1,0 +1,158 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '~/components/ui/ToastProvider';
+import { HUD_IDLE_MS } from './components/hudVisibility';
+import type { ShowState } from './types';
+
+/** 舞台（WebGL）の代わり。ページが渡してきた値を受け取るだけにして、画面側のつながりを確かめる */
+interface StageOptions {
+  stateRef: { current: ShowState };
+  stageInset: { right: number; bottom: number };
+  onPickDrone: (index: number, opts: { add: boolean }) => void;
+}
+let stage: StageOptions;
+vi.mock('./hooks/useDroneShow', () => ({
+  useDroneShow: (_root: HTMLElement | null, options: StageOptions) => {
+    stage = options;
+  },
+}));
+const { ShowPage } = await import('./ShowPage');
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <ToastProvider>
+        <ShowPage />
+      </ToastProvider>
+    </MemoryRouter>
+  );
+}
+const root = () => document.querySelector<HTMLElement>('.show-page')!;
+const playButton = () => screen.getByRole('button', { name: /一時停止|^再生/ });
+
+describe('<ShowPage>', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.useRealTimers());
+
+  it('has one heading, the menu, the controls and a named stage, always in the dark theme', () => {
+    renderPage();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('navigation', { name: /プライマリ/ })).toBeInTheDocument();
+    expect(screen.getByRole('toolbar', { name: '再生コントロール' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /660 機のドローンが描く「球体」/ })).toBeInTheDocument();
+    expect(root()).toHaveAttribute('data-theme', 'dark');
+  });
+
+  it('Space plays and pauses from the page, and only once from the focused button', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(playButton()).toHaveAttribute('aria-pressed', 'true');
+    await user.keyboard(' ');
+    expect(playButton()).toHaveAttribute('aria-pressed', 'false');
+    act(() => playButton().focus());
+    await user.keyboard(' ');
+    expect(playButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(stage.stateRef.current.playing).toBe(true);
+  });
+
+  it('leaves the arrows to the view radios, and uses them for acts elsewhere', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('button', { name: /演目 2/ })).toHaveAttribute('aria-current', 'true');
+    const view = within(screen.getByRole('radiogroup', { name: '視点' }));
+    act(() => view.getByRole('radio', { name: '観客席' }).focus());
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('button', { name: /演目 2/ })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('seeking moves the clock at once, even before the stage reports back', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.keyboard('3');
+    expect(screen.getByText('経過時間').closest('p')).toHaveTextContent('円環3/9');
+    expect(screen.getByText('経過時間').closest('p')).toHaveTextContent('01:20 / 06:08');
+  });
+
+  it('opens the settings with T, shifts the stage, and closes with Escape', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const closed = stage.stageInset;
+    expect(closed.right).toBe(0);
+    expect(closed.bottom).toBeGreaterThan(0);
+    await user.keyboard('t');
+    expect(screen.getByRole('dialog', { name: '演出設定' })).toHaveClass('open');
+    expect(screen.getByRole('heading', { name: '演出設定' })).toHaveFocus();
+    expect(stage.stageInset.right).toBeGreaterThan(0);
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('#tweaks-panel')).not.toHaveClass('open');
+    expect(stage.stageInset).toEqual(closed);
+    // 開くのに使ったボタンが無いときは、見えない場所にフォーカスを残さない
+    expect(document.body).toHaveFocus();
+  });
+
+  it('leaves nothing on <html> after the page is closed', () => {
+    const names = ['--show-toast-top', '--show-toast-bottom', '--show-toast-right'];
+    const values = () => names.map((n) => document.documentElement.style.getPropertyValue(n));
+    const { unmount } = renderPage();
+    expect(values()).not.toContain('');
+    unmount();
+    expect(values()).toEqual(['', '', '']);
+  });
+
+  it('H hides everything on purpose, says how to get it back, and H shows it again', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.keyboard('h');
+    expect(root()).toHaveAttribute('data-hud', 'off');
+    expect(screen.getByText(/操作欄が戻ります/)).toBeInTheDocument();
+    await user.keyboard('h');
+    expect(root()).toHaveAttribute('data-hud', 'shown');
+    await user.keyboard('h');
+    await user.keyboard('{Escape}');
+    expect(root()).toHaveAttribute('data-hud', 'shown');
+  });
+
+  it('fades out after 4 quiet seconds while playing, but not while paused', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    renderPage();
+    act(() => void vi.advanceTimersByTime(HUD_IDLE_MS));
+    expect(root()).toHaveAttribute('data-hud', 'idle');
+    // Space で止めると、戻ってきてそのまま残る
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(root()).toHaveAttribute('data-hud', 'shown');
+    act(() => void vi.advanceTimersByTime(HUD_IDLE_MS * 3));
+    expect(root()).toHaveAttribute('data-hud', 'shown');
+  });
+
+  it('keeps the controls when auto-hide is switched off, and remembers the choice', async () => {
+    renderPage();
+    await userEvent.keyboard('t');
+    await userEvent.click(screen.getByRole('switch', { name: '操作欄を自動で隠す' }));
+    expect(localStorage.getItem('astra-flock-hud-autohide')).toBe('false');
+    // 観賞の設定（astra-flock-prefs）の形は変えない
+    expect(localStorage.getItem('astra-flock-prefs')).not.toContain('autohide');
+  });
+
+  it('riding a drone from the stage shows its ID; a tap that only woke the controls does not', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    renderPage();
+    act(() => void vi.advanceTimersByTime(HUD_IDLE_MS));
+    fireEvent.pointerDown(root(), { pointerType: 'touch' });
+    act(() => stage.onPickDrone(41, { add: false }));
+    expect(document.querySelector('.view-pill')).not.toBeInTheDocument();
+    fireEvent.pointerDown(root(), { pointerType: 'touch' });
+    act(() => stage.onPickDrone(41, { add: false }));
+    expect(document.querySelector('.view-pill')).toHaveTextContent('機体目線 AS-042');
+  });
+
+  it('leaves nothing on the page it came from', () => {
+    const { unmount } = renderPage();
+    expect(document.documentElement.style.getPropertyValue('--show-toast-bottom')).not.toBe('');
+    unmount();
+    expect(document.documentElement.style.getPropertyValue('--show-toast-bottom')).toBe('');
+    expect(document.body.className).toBe('');
+  });
+});

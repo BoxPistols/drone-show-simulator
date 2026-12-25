@@ -65,10 +65,8 @@ export interface DroneCoord {
 }
 
 export interface HudInfo {
+  /** 再生位置（秒） */
   time: number;
-  alt: number;
-  wind: number;
-  frame: number;
   /** 直近の実測フレームレート。一時停止中は 0 */
   fps: number;
   /** 現在の描画解像度（devicePixelRatio 換算） */

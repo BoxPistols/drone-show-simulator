@@ -30,8 +30,6 @@ export interface Stage {
   setHost: (index: number) => void;
   /** 編隊の中心（m） */
   readonly center: Readonly<THREE.Vector3>;
-  /** 編隊のいちばん高い機体の高さ（m） */
-  readonly top: number;
   /**
    * いまの描画先へ 1 枚描く。heightPx は描画先の高さ、elapsed は海や星を動かす秒。
    * inset は小窓を描くとき true（重い層と機体の形を省き、乗っている機体の灯も描く）
@@ -70,7 +68,6 @@ export function createStage(reducedMotion: boolean): Stage {
   let quality: SceneQuality = 'high';
   let look: StageLook = { size: 1, glow: true, trails: false };
   const center = new THREE.Vector3(0, 60, 0);
-  let top = 0;
   /** 灯の平均の色（線形の RGB）。海面ともやの照り返しに使う */
   const tint = new THREE.Vector3();
 
@@ -97,9 +94,6 @@ export function createStage(reducedMotion: boolean): Stage {
 
   return {
     center,
-    get top() {
-      return top;
-    },
     setSky(key) {
       environment.setSky(key);
       bodies.setSky(key);
@@ -123,13 +117,11 @@ export function createStage(reducedMotion: boolean): Stage {
       colors.needsUpdate = true;
       hostLit = true;
       const sum = [0, 0, 0, 0, 0, 0];
-      top = 0;
       for (let o = 0; o < p.length; o += 3) {
         for (let k = 0; k < 3; k++) {
           sum[k] = sum[k]! + p[o + k]!;
           sum[k + 3] = sum[k + 3]! + c[o + k]!;
         }
-        top = Math.max(top, p[o + 1]!);
       }
       center.set(sum[0]!, sum[1]!, sum[2]!).divideScalar(DRONE_COUNT);
       tint.set(sum[3]!, sum[4]!, sum[5]!).divideScalar(DRONE_COUNT);

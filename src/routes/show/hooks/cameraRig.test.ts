@@ -159,7 +159,7 @@ describe('水面', () => {
     }
   });
 
-  it('360° でも海面の上だけを回る', () => {
+  it('一周する視点でも、海面の上だけを回る', () => {
     const rig = makeRig();
     let low = Infinity;
     for (let i = 0; i < 60 * 90; i++) {

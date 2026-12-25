@@ -55,10 +55,10 @@ beforeEach(() => {
 afterEach(() => stage.dispose());
 
 describe('createStage', () => {
-  it('編隊の中心と、いちばん高い機体の高さを求める', () => {
-    let top = 0;
-    for (let o = 1; o < pose.positions.length; o += 3) top = Math.max(top, pose.positions[o]!);
-    expect(stage.top).toBeCloseTo(top, 4);
+  it('編隊の中心（全機の位置の平均）を求める', () => {
+    let height = 0;
+    for (let o = 1; o < pose.positions.length; o += 3) height += pose.positions[o]!;
+    expect(stage.center.y).toBeCloseTo(height / DRONE_COUNT, 3);
     expect(Math.hypot(stage.center.x, stage.center.z)).toBeLessThan(1);
   });
 

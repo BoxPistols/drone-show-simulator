@@ -17,7 +17,7 @@ export function createRenderer(): THREE.WebGLRenderer | WebglFailure {
   };
   canvas.addEventListener('webglcontextcreationerror', onError);
   try {
-    return new THREE.WebGLRenderer({
+    const renderer = new THREE.WebGLRenderer({
       canvas,
       // 光の点とグラデーションには効かず、携帯の GPU では高くつく
       antialias: false,
@@ -27,6 +27,10 @@ export function createRenderer(): THREE.WebGLRenderer | WebglFailure {
       stencil: false,
       powerPreference: 'default',
     });
+    // 材料は自分で sRGB を書く（scene/glsl.ts）ので、three の色変換は使わない。小窓の描画先と同じ設定にそろえ、
+    // 本体と小窓で同じシェーダーを使い回す（既定のままだと、小窓を開いたときに全部をもう一度作る）
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    return renderer;
   } catch (err) {
     const failure = diagnoseWebglFailure(typeof WebGLRenderingContext !== 'undefined', reason);
     console.warn('useDroneShow: WebGL renderer init failed; chrome-only mode', failure, err);
