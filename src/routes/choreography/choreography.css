@@ -2,10 +2,11 @@
  * 振付ページ。色は tokens.css の変数だけを使う。共通の部品（ui-）は controls.css にある。
  *
  * 幅ごとの割り付け
- *   941px 以上   演目 | プレビュー | 設定、演目とプレビューの下にタイムライン。画面に全部収め、列ごとに送る
- *   640〜940px   プレビュー → タイムライン → 演目 | 設定 を縦に積み、ページごと送る
+ *   1000px 以上  演目 | プレビュー | 設定、演目とプレビューの下にタイムライン。画面に全部収め、列ごとに送る
+ *   640〜999px   プレビュー → タイムライン → 演目 | 設定 を縦に積み、ページごと送る
  *   639px 以下   プレビュー → タイムライン → 「演目」「設定」の切り替え
- * 境目は、タイムラインの操作欄（584px）が 1 行に収まる幅から決めた
+ * 1000px と、操作欄を 2 行に分ける 759px は、読み込んだ曲の名前が数文字は見える幅から決めた
+ * （操作欄を 1 行に収めるのに約 620px。曲があると、長さと「外す」で約 100px 増える）
  */
 
 .ch-main {
@@ -318,7 +319,7 @@
 .ch-transport {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-height: 48px;
 }
 .tr-play {
@@ -871,8 +872,29 @@
   }
 }
 
-/* ==== 640〜940px：縦に積む ==== */
-@media (max-width: 940px) {
+/* ==== 端末が色を置き換える設定（ハイコントラスト） ====
+   塗りは地の色に置き換わって消えるので、つまみの溝・再生位置の線・長さのつまみをシステムの色で塗り直す。
+   光の色の見本は、色そのものが中身なので置き換えない */
+@media (forced-colors: active) {
+  .ch-range::-webkit-slider-runnable-track {
+    background: CanvasText;
+  }
+  .ch-range::-moz-range-track,
+  .ch-range::-moz-range-progress {
+    background: CanvasText;
+  }
+  .ci-swatch {
+    forced-color-adjust: none;
+  }
+  .tl-playhead,
+  .tl-playhead::before,
+  .tl-grip::after {
+    background: CanvasText;
+  }
+}
+
+/* ==== 640〜999px：縦に積む ==== */
+@media (max-width: 999px) {
   .ch-body {
     grid-template:
       'preview preview' clamp(200px, 48vw, 56dvh)
@@ -900,6 +922,33 @@
   .ch-inspector {
     border-top: 1px solid var(--line);
     overflow: visible;
+  }
+}
+
+/* ==== 759px 以下：操作欄を 2 行に分け、保存のボタンの文字を短くする ==== */
+@media (max-width: 759px) {
+  .ch-save .wide {
+    display: none;
+  }
+  .ch-transport {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding-bottom: 6px;
+  }
+  .tr-zoom {
+    margin-left: auto;
+  }
+  .tr-music {
+    order: 1;
+    width: 100%;
+    margin: 0;
+  }
+  .tr-audio {
+    flex: 1;
+    max-width: 420px;
+  }
+  .tr-song {
+    max-width: none;
   }
 }
 
@@ -942,9 +991,6 @@
     margin-left: 4px;
     padding: 0 12px;
   }
-  .ch-save .wide {
-    display: none;
-  }
 
   .ch-body {
     grid-template:
@@ -960,24 +1006,10 @@
     top: 0;
     z-index: 5;
   }
-  .ch-transport {
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    padding-bottom: 6px;
-  }
-  .tr-zoom {
-    margin-left: auto;
-  }
-  .tr-music {
-    order: 1;
-    width: 100%;
-    margin: 0;
-  }
-  .tr-audio {
-    flex: 1;
-  }
-  .tr-song {
-    max-width: none;
+  /* 6 個のボタンと時刻を 1 行に収める */
+  .tr-play > .ui-icon-btn,
+  .tr-zoom > .ui-icon-btn {
+    width: 40px;
   }
   .ch-tabs {
     grid-area: tabs;
@@ -1033,5 +1065,16 @@
 @media (max-width: 639px) and (max-height: 560px) {
   .ch-preview {
     position: relative;
+  }
+}
+/* 総尺は見出しの行にも出ているので、操作欄が窮屈な幅では省き、曲の名前に場所を渡す */
+@media (max-width: 379px), (min-width: 1000px) and (max-width: 1099px) {
+  .tr-total {
+    display: none;
+  }
+}
+@media (max-width: 379px) {
+  .tr-audio:has(.tr-length) > svg {
+    display: none;
   }
 }
