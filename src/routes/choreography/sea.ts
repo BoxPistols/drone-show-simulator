@@ -110,6 +110,8 @@ export function makeSea(v: View, shoreLights: readonly ShoreLight[], span: numbe
   const slopeZ = new Float32Array(cols);
   const pixels = new Uint8ClampedArray(cols * rows * 4).fill(255);
   const swells = makeSwells();
+  /** sums の行の先頭。絵の外に出た行は、端の行にする */
+  const line = (row: number) => Math.max(0, Math.min(deep, row)) * wide;
   /** 編隊の光がある列の範囲 */
   let from = cols;
   let to = 0;
@@ -246,9 +248,9 @@ export function makeSea(v: View, shoreLights: readonly ShoreLight[], span: numbe
           const seen = Math.round(col + side);
           if (seen >= from && seen < to) {
             const middle = Math.round(row + tilt * reach);
-            const lo = Math.max(0, middle - blur) * wide + seen * 3;
-            const mid = Math.max(0, Math.min(deep, middle)) * wide + seen * 3;
-            const hi = Math.max(0, Math.min(deep, middle + blur)) * wide + seen * 3;
+            const lo = line(middle - blur) + seen * 3;
+            const mid = line(middle) + seen * 3;
+            const hi = line(middle + blur) + seen * 3;
             r += gain * Math.max(0, sums[hi]! - 2 * sums[mid]! + sums[lo]!);
             g += gain * Math.max(0, sums[hi + 1]! - 2 * sums[mid + 1]! + sums[lo + 1]!);
             b += gain * Math.max(0, sums[hi + 2]! - 2 * sums[mid + 2]! + sums[lo + 2]!);

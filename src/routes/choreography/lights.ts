@@ -1,10 +1,11 @@
 import { linearToSrgb, srgbToLinear } from '~/lib/colorRamp';
 import { DRONE_COUNT, FORMATIONS, formationColors } from '~/lib/formations';
 import { makeGlowSprite, type Rgb } from '~/lib/glowSprite';
+import { screenValue } from '~/routes/show/scene/glsl';
 import type { EditableFormation } from '~/types/formations';
 import { placementOf, shapeOf } from './motion';
 
-/** 光の点の画像の 1 辺（px）。画面では 14px 以下で使うので、これで足りる */
+/** 光の点の画像の 1 辺（px）。画面では 19px 以下で使うので、これで足りる */
 const SPRITE = 32;
 /** 色ごとに覚えておく画像の数。読み込んだファイルには任意の色が入り得るので、古い物から捨てる */
 const MAX_SPRITES = 256;
@@ -13,7 +14,12 @@ const COLOR_STEP = 12;
 
 const sprites = new Map<number, HTMLCanvasElement>();
 
-/** 1 色ぶんの光の画像。色のにじみに、白く飽和した芯を重ねる */
+/** 芯の直径 ÷ 画像の 1 辺（見た目） */
+const CORE = 0.31;
+/** にじみの濃さ（見た目）。これより濃いと、間隔の狭い線（心臓・立方体）が点の列ではなく太い管に見える */
+const HALO = 0.34;
+
+/** 1 色ぶんの光の画像。色のにじみに、白へ寄せた明るい芯を重ねる。芯の色の式は観賞ページの灯と同じ */
 function spriteOf(rgb: Rgb): HTMLCanvasElement {
   const snap = (v: number) => Math.min(255, Math.round(v / COLOR_STEP) * COLOR_STEP);
   const color: Rgb = [snap(rgb[0]), snap(rgb[1]), snap(rgb[2])];
@@ -24,14 +30,22 @@ function spriteOf(rgb: Rgb): HTMLCanvasElement {
     const oldest = sprites.keys().next().value;
     if (oldest !== undefined) sprites.delete(oldest);
   }
-  const sprite = makeGlowSprite(SPRITE, color);
+  const sprite = document.createElement('canvas');
+  sprite.width = sprite.height = SPRITE;
   const ctx = sprite.getContext('2d');
   if (ctx) {
     ctx.globalCompositeOperation = 'lighter';
-    // 暗くした機体（熊の頭の中など）は、芯も同じ割合で暗くする
-    ctx.globalAlpha = 0.8 * srgbToLinear(Math.max(...color) / 255);
-    const core = SPRITE * 0.42; // 芯の直径（見た目）
-    ctx.drawImage(makeGlowSprite(SPRITE), (SPRITE - core) / 2, (SPRITE - core) / 2, core, core);
+    ctx.globalAlpha = HALO;
+    ctx.drawImage(makeGlowSprite(SPRITE, color), 0, 0);
+    // 暗くした機体（熊の頭の中など）は、芯も暗く、色のまま
+    const light = color.map((v) => srgbToLinear(v / 255));
+    const level = Math.max(...light);
+    const hot = light.map((v) => 255 * screenValue(1.25 * (v + (level - v) * 0.3 * level)));
+    const [r, g, b] = hot as [number, number, number];
+    const core = SPRITE * CORE;
+    ctx.globalAlpha = 1;
+    const at = (SPRITE - core) / 2;
+    ctx.drawImage(makeGlowSprite(SPRITE, [r, g, b]), at, at, core, core);
   }
   sprites.set(key, sprite);
   return sprite;

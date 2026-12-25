@@ -65,8 +65,8 @@ const CAMERA_M = 320;
 const DEEP: Rgb = [0.0013, 0.0023, 0.0035];
 /** 窓明かりの明るさ。観賞ページの夜と同じ値 */
 const WINDOWS = 0.5;
-/** 海に映る岸の灯の明るさの倍率（見た目）。実際の灯は画面の白よりずっと明るいので、その分を足す */
-const SHORE_POWER = 250;
+/** 海に映る岸の灯の明るさの倍率（見た目）。観賞ページの夜の絵と、水平線の下の明るさの平均がそろう値 */
+const SHORE_POWER = 40;
 
 const css = (c: Rgb) => `rgb(${c.map((v) => Math.round(255 * screenValue(v))).join(', ')})`;
 

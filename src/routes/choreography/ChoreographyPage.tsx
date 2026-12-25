@@ -33,7 +33,6 @@ import {
   readProgramme,
   savePresets,
   saveProgramme,
-  type Loaded,
   type Preset,
 } from './programme';
 import {
@@ -58,12 +57,16 @@ const ZOOMS = [1, 2, 3, 5, 8] as const;
 
 const SAVE_FAILED = '保存できませんでした。ブラウザの保存領域がいっぱいか、保存を使えない設定です';
 
-function openEditor(): { status: Loaded['status']; savedText: string; state: ChoreographyState } {
+/** 開いたときの中身。別のページから戻ったときは、編集の途中から続ける */
+function openEditor() {
   const { programme, status } = loadProgramme(browserStorage());
+  const state: ChoreographyState = draft.current ?? { ...programme, past: [], future: [] };
   return {
-    status,
+    state,
     savedText: programmeText(programme),
-    state: draft.current ?? { ...programme, past: [], future: [] },
+    saved: status === 'loaded',
+    // 続きから始めるときは、保存を読めなかったことを知らせ直さない（既定の演目に戻してもいない）
+    broken: status === 'broken' && draft.current === null,
   };
 }
 
@@ -77,7 +80,7 @@ export function ChoreographyPage() {
 
   // 保存した内容との違い
   const [savedText, setSavedText] = useState(opened.savedText);
-  const [everSaved, setEverSaved] = useState(opened.status === 'loaded');
+  const [everSaved, setEverSaved] = useState(opened.saved);
   const text = useMemo(() => programmeText({ formations, bpm }), [formations, bpm]);
   const unsaved = text !== savedText;
   useUnloadGuard(unsaved);
@@ -99,9 +102,7 @@ export function ChoreographyPage() {
     draft.current = state;
   }, [state]);
   useEffect(() => {
-    if (opened.status === 'broken') {
-      showToast('保存した振付を読めなかったので、既定の 9 演目で始めます');
-    }
+    if (opened.broken) showToast('保存した振付を読めなかったので、既定の 9 演目で始めます');
   }, [opened, showToast]);
 
   const jumpTo = useCallback(
@@ -309,16 +310,14 @@ export function ChoreographyPage() {
   };
 
   const onAudioFile = async (file: File) => {
-    try {
-      const meta = await sound.load(file);
-      if (!meta) {
-        showToast('このブラウザでは音源を鳴らせません');
-        return;
-      }
-      setPlaying(false);
-      showToast(`「${meta.name}」を読み込みました。このページを閉じると外れます`);
-    } catch {
+    const result = await sound.load(file);
+    if (result === 'stale') return;
+    if (result === 'unsupported') showToast('このブラウザでは音源を鳴らせません');
+    else if (result === 'unreadable') {
       showToast('音源を読めませんでした。別の形式（MP3 や WAV）で試してください');
+    } else {
+      setPlaying(false);
+      showToast(`「${result.name}」を読み込みました。このページを閉じると外れます`);
     }
   };
 

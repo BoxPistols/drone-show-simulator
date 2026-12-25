@@ -74,8 +74,14 @@ export function usePlayback(
   useEffect(() => {
     if (!audio || !playing) return;
     const { startAt, stop } = soundRef.current;
-    startAt(clockRef.current.time);
-    return () => stop();
+    // 別のタブを見ている間は、requestAnimationFrame が呼ばれず時計が止まる。音だけ先へ進まないように、一緒に止める
+    const follow = () => (document.hidden ? stop() : startAt(clockRef.current.time));
+    follow();
+    document.addEventListener('visibilitychange', follow);
+    return () => {
+      document.removeEventListener('visibilitychange', follow);
+      stop();
+    };
   }, [audio, playing, soundRef]);
 
   return { clockRef, playing, time, setPlaying, toggle, seek };

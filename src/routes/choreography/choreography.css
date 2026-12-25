@@ -428,6 +428,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
+  container-type: inline-size;
   min-width: 0;
   overflow: hidden;
   border: 1px solid color-mix(in oklab, var(--tint) 45%, var(--line-strong));
@@ -453,6 +454,7 @@
   overflow: hidden;
   font-size: var(--fs-sm);
   line-height: 1.4;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tl-name b {
@@ -462,6 +464,27 @@
 }
 .tl-block[aria-current] b {
   color: inherit;
+}
+/* 帯が狭いときは余白を詰め、1 字も入らない幅では番号だけ、番号も入らない幅では何も書かない。
+   名前は一覧と、重ねたときの説明で読める。幅は、13px の字と 2 桁の番号が入るかで決めた値 */
+@container (max-width: 80px) {
+  .tl-name {
+    left: 5px;
+    right: 3px;
+  }
+  .tl-name b {
+    margin-right: 4px;
+  }
+}
+@container (max-width: 56px) {
+  .tl-name span {
+    display: none;
+  }
+}
+@container (max-width: 24px) {
+  .tl-name {
+    display: none;
+  }
 }
 /* 帯の終わりの、次の形へ移る区間。名前と重ならないよう、下の段に描く */
 .tl-move {

@@ -17,9 +17,9 @@ import { makeSea, type Sea } from './sea';
 import { makeEditable } from './store';
 
 /** 光の直径（m）と、画面での大きさの範囲（px）。灯そのものより大きいのは、にじみの分（見た目） */
-const LAMP_M = 4;
-const LAMP_MIN_PX = 5;
-const LAMP_MAX_PX = 14;
+const LAMP_M = 5.4;
+const LAMP_MIN_PX = 6;
+const LAMP_MAX_PX = 19;
 /** 移っている間に灯を落とす割合。形になった所が際立つように、観賞ページと同じく移動中は暗くする（見た目） */
 const TRAVEL_DIM = 0.55;
 /** もやに散った光の濃さ（見た目） */

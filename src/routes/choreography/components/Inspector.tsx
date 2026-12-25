@@ -39,7 +39,7 @@ export const Inspector = memo(function Inspector({
 
   return (
     <section className="ch-inspector" aria-label="選んだ演目の設定">
-      <h2 className="ci-title">
+      <h2>
         <span className="ci-num">{index + 1}</span>
         {f.jp}
       </h2>

@@ -203,7 +203,7 @@ const Blocks = memo(function Blocks({
             </svg>
             <span className="tl-name">
               <b>{i + 1}</b>
-              {f.jp}
+              <span>{f.jp}</span>
             </span>
           </button>
         );

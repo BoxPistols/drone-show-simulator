@@ -39,7 +39,7 @@ function isEasing(v: string): v is EasingName {
 }
 
 /** 色の割り当て。null は「演目の色」で、'formation' と書いてあっても、知らない名前でも同じに扱う */
-export function toPalette(v: string | null): ThemePaletteKey | null {
+function toPalette(v: string | null): ThemePaletteKey | null {
   return THEME_PALETTE_KEYS.find((k) => k === v) ?? null;
 }
 
@@ -65,6 +65,7 @@ function repair(f: EditableFormation): EditableFormation {
 }
 
 export function readProgramme(data: unknown): ReadResult {
+  if (data === null || data === undefined) return { ok: false, error: '中身が空です' };
   try {
     const res = normalizeShow(data);
     if (!res.ok || !res.formations) return { ok: false, error: res.error ?? '中身を読めません' };

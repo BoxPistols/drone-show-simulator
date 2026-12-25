@@ -47,6 +47,10 @@ describe('<ChoreographyPage>', () => {
     openPage();
     expect(rows()).toHaveLength(9);
     expect(screen.getByRole('status')).toHaveTextContent('既定の 9 演目');
+    // 別のページから戻ったときは続きから始まるので、同じことを知らせ直さない
+    cleanup();
+    render(page);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('保存できなかったときは、保存したと言わない', async () => {
@@ -139,6 +143,16 @@ describe('<ChoreographyPage>', () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(screen.getByRole('status')).toHaveTextContent('球体に置き換えました');
     expect(screen.getByRole('textbox', { name: /拍の速さ/ })).toHaveValue('90');
+  });
+
+  it('保存していない変更があるときだけ、ページを閉じる前に確かめる', async () => {
+    const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    openPage();
+    expect(asks()).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: '複製' }));
+    expect(asks()).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'このブラウザに保存' }));
+    expect(asks()).toBe(false);
   });
 
   it('編集の途中で別のページへ移っても、戻ると続きから始められる', async () => {
