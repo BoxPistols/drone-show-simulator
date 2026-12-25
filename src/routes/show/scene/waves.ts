@@ -55,7 +55,7 @@ const rms = (a: Float32Array) => {
 
 /**
  * 傾きの画像。R = x 方向、G = z 方向の傾き（128 が水平、標準偏差 1 に揃える）、B = 大きくゆるい濃淡、A = 255。
- * B は陸の灯の密度のむらに使う
+ * B は薄い雲・風の当たり方・陸の灯の密度の、大きなむらに使う
  */
 export function bakeWaves(size = WAVE_SIZE): Uint8Array<ArrayBuffer> {
   const rand = prng(20260419);

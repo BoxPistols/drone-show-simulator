@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screenValue } from './glsl';
+import { screenValue, TO_SCREEN } from './glsl';
 
 const srgb = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 
@@ -18,5 +18,17 @@ describe('screenValue', () => {
 
   it('treats negative light as black', () => {
     expect(screenValue(-1)).toBe(0);
+  });
+
+  it('uses the same numbers as the shader', () => {
+    // シェーダーに書いてある数を、出てくる順に読む。片方だけを変えるとここで分かる
+    const n = TO_SCREEN.match(/\d+\.\d+/g)!.map(Number);
+    const [knee, room, fall] = [n[1]!, n[4]!, n[6]!];
+    const [slope, gain, gamma, lift, toe] = [n[7]!, n[8]!, n[10]!, n[11]!, n[12]!];
+    for (const light of [0.001, 0.02, 0.5, 0.7, 1, 2.5]) {
+      const v = Math.min(light, knee) + room * (1 - Math.exp(-Math.max(light - knee, 0) / fall));
+      const out = v < toe ? v * slope : gain * v ** (1 / gamma) - lift;
+      expect(screenValue(light), String(light)).toBeCloseTo(out, 9);
+    }
   });
 });

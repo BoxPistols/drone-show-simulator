@@ -30,8 +30,8 @@ const float CALM = 0.014;
 /** 1 画素が奥行きの方向に覆う長さ foot (m) のとき、それぞれの波を絵として描く割合。残りは粗さに回す */
 vec3 waveKeep(float foot) {
   if (uWaves < 0.5) return vec3(0.0);
-    // 画像 1 枚におよそ 11 個の波が並ぶ。1 つの波が 3 画素より細かくなる辺りで消していく
-  vec3 k = foot * 30.0 / WAVE_SIZE;
+  // 画像 1 枚におよそ 11 個の波が並ぶ。1 つの波が 2.5 画素より細かくなる辺りで消していく
+  vec3 k = foot * 22.0 / WAVE_SIZE;
   vec3 keep = exp(-k * k);
   if (uWaves < 2.5) keep.z = 0.0;
   return keep;

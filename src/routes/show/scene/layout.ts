@@ -2,7 +2,9 @@ import type { Rgb } from './sky';
 
 /**
  * 街・橋・船の配置に共通の型と、湾の形（three に依存しない）。長さは m、海面が y = 0、編隊の中心が原点。
- * 方位は -z（街の正面）を 0 度、+x の側を正とする。どれも架空の湾で、実在の街や橋の寸法ではない
+ * 方位は -z（街の正面）を 0 度、+x の側を正とする。どれも架空の湾で、実在の街や橋の寸法ではない。
+ *
+ * three に依存しない計算（空・街・窓・星・灯の色）は、振付のプレビュー（choreography/scene2d.ts）も使う
  */
 
 const RAD = Math.PI / 180;
@@ -30,6 +32,8 @@ export interface Box {
   wall: number;
   /** 窓とは別に、壁の全面が出す光（線形 RGB）。橋の塔の照明など */
   emit: Rgb;
+  /** 壁の上端の光が、下端の何倍か。省くと上まで同じ明るさ */
+  fade?: number;
   /** 船の航路の番号（1 から）。0 は動かない */
   route: number;
 }
@@ -118,8 +122,8 @@ const FAR_SHORE = 4200;
 export function shoreRadius(azimuth: number): number {
   const { cityLeft, cityRight, strait, cape } = SHORE;
   const wave = 38 * Math.sin(azimuth * 0.21 + 0.8) + 22 * Math.sin(azimuth * 0.53 + 2.1);
-  if (azimuth < cape - 6 || azimuth > cityRight + 34) return OPEN_SEA;
-  if (azimuth < strait) return mix(1350 + wave, FAR_SHORE * 2, smooth(cape, cape - 6, azimuth));
+  if (azimuth < cape || azimuth > cityRight + 34) return OPEN_SEA;
+  if (azimuth < strait) return 1350 + wave;
   if (azimuth < cityLeft) {
     const inside = Math.min(
       smooth(strait, strait + 3, azimuth),
@@ -127,5 +131,22 @@ export function shoreRadius(azimuth: number): number {
     );
     return mix(1330 + wave, STRAIT_SHORE, inside);
   }
-  return mix(1270 + wave, FAR_SHORE, smooth(cityRight, cityRight + 26, azimuth));
+  // 右の端では、もやに隠れる遠さまで離れていく
+  const away = 26_000 * smooth(cityRight + 24, cityRight + 34, azimuth) ** 2;
+  return mix(1270 + wave, FAR_SHORE, smooth(cityRight, cityRight + 26, azimuth)) + away;
+}
+
+/** 原点から陸の奥の端までの距離。岬は細長く、裏側はまた海になる。ほかの方角では、もやに隠れる所まで陸が続く */
+export function landEnd(azimuth: number): number {
+  const { strait, cape } = SHORE;
+  const depth = 100 + 560 * smooth(cape, cape + 9, azimuth);
+  // 岬の付け根で限りなく厚くなり、奥の陸につながる
+  const root = smooth(strait - 14, strait + 2, azimuth);
+  return Math.min(OPEN_SEA, shoreRadius(azimuth) + depth / (1 - root));
+}
+
+/** 陸に敷く街の灯の割合。岬には人家が無く、街の右の端から先は減っていく */
+export function townShare(azimuth: number): number {
+  const { cityRight, strait } = SHORE;
+  return smooth(strait - 2, strait + 4, azimuth) * smooth(cityRight + 30, cityRight + 8, azimuth);
 }

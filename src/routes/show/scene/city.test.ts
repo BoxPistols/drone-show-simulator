@@ -49,6 +49,20 @@ describe('makeCity', () => {
     }
   });
 
+  it('rests both ends of the bridge on solid blocks', () => {
+    const deck = city.boxes.reduce((a, b) => (b.w > a.w ? b : a));
+    for (const half of [-deck.w / 2, deck.w / 2]) {
+      const x = deck.x + Math.cos(deck.yaw) * half;
+      const z = deck.z - Math.sin(deck.yaw) * half;
+      const blocks = city.boxes.filter(
+        (b) => b !== deck && b.panel === null && Math.hypot(b.x - x, b.z - z) < 30
+      );
+      // 地面から桁の上まで積み上がっている
+      expect(Math.min(...blocks.map((b) => b.y))).toBe(0);
+      expect(Math.max(...blocks.map((b) => b.y + b.h))).toBeGreaterThan(deck.y + deck.h);
+    }
+  });
+
   it('keeps the lights dimmer than the drones', () => {
     for (const l of city.lights) expect(Math.max(...l.color)).toBeLessThan(1);
   });

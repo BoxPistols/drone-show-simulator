@@ -1,15 +1,15 @@
 import { prng } from '~/lib/prng';
 import { COLUMN_M, FLOOR_M, PANEL_COLUMNS, PANEL_FLOORS } from './facade';
-import { type Box, type City, polar, type Ridge } from './layout';
+import { type Box, type City, dimmed, polar, type Ridge } from './layout';
 
 /**
  * 街・橋・船・山の形を、1 回の描画で済む頂点の並びにまとめる。
  *
- * 奥行きの比較（深度）は使わず、原点から遠い順に並べて上から塗る。カメラは原点から 500m 以内、街は 1200m 以遠なので、
- * 同じ視線の上では必ず「原点に近い物 = カメラにも近い物」になり、どの向きから見ても順番が正しい。
+ * 奥行きの比較（深度）は使わず、原点から遠い順に並べて上から塗る。街は原点から 1200m 以遠にあり、カメラはその
+ * 内側にいるので、同じ視線の上では必ず「原点に近い物 = カメラにも近い物」になり、どの向きから見ても順番が正しい。
  * カメラの near / far の設定にも左右されない
  */
-export interface MeshArrays {
+interface MeshArrays {
   position: Float32Array;
   /** 窓の画像の横・縦、窓明かりの強さ、地面からの高さ m */
   facade: Float32Array;
@@ -32,16 +32,18 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
   const index: number[] = [];
   const rand = prng(77);
 
+  /** 四角形 1 枚。角は下の 2 つ、上の 2 つの順 */
   const quad = (
     corners: readonly (readonly [x: number, y: number, z: number, u: number, v: number])[],
-    b: Pick<Box, 'glow' | 'emit' | 'wall' | 'route'>,
+    b: Pick<Box, 'glow' | 'emit' | 'fade' | 'wall' | 'route'>,
     shade: number
   ) => {
     const base = position.length / 3;
-    for (const [x, y, z, u, v] of corners) {
+    for (const [i, [x, y, z, u, v]] of corners.entries()) {
+      const lit = i < 2 ? shade : shade * (b.fade ?? 1);
       position.push(x, y, z);
       facade.push(u, v, b.glow, y);
-      tone.push(b.emit[0] * shade, b.emit[1] * shade, b.emit[2] * shade, b.wall * shade);
+      tone.push(b.emit[0] * lit, b.emit[1] * lit, b.emit[2] * lit, b.wall * shade);
       route.push(b.route);
     }
     index.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -82,7 +84,7 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
     }
     quad(
       ring.map(([x, z]) => [x, top, z, 0, 0] as const),
-      { ...b, glow: 0 },
+      { ...b, glow: 0, emit: dimmed(b.emit, b.fade ?? 1), fade: 1 },
       ROOF_SHADE
     );
   };

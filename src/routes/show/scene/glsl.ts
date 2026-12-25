@@ -20,11 +20,11 @@ vec3 toScreen(vec3 c) {
 }
 `;
 
-/** TO_SCREEN と同じ式を 1 色ぶん CPU で計算する。明るさの関係を単体テストで確かめるのに使う */
-export function screenValue(linear: number): number {
-  const c = Math.max(linear, 0);
+/** TO_SCREEN と同じ式を 1 色ぶん CPU で計算する。2D の canvas に描く画面（振付のプレビュー）が使う */
+export function screenValue(light: number): number {
+  const c = Math.max(light, 0);
   const v = Math.min(c, 0.6) + 0.4 * (1 - Math.exp(-Math.max(c - 0.6, 0) / 0.4));
-  return v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
+  return v < 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
 }
 
 /**

@@ -5,7 +5,7 @@ import { makeCity } from './city';
 import { bakeFacades, FACADE_H, FACADE_W, panelAverages } from './facade';
 import { bakeGroundLights, GROUND_SIZE } from './groundLights';
 import { ROUTES } from './harbor';
-import { polar, shoreRadius } from './layout';
+import { landEnd, polar, shoreRadius, townShare } from './layout';
 import { createReflections, type SharedUniforms } from './reflections';
 import { skylineBands } from './roofline';
 import { bakeSky, SKY_H, SKY_W, skyColor } from './sky';
@@ -89,13 +89,16 @@ function table(data: Float32Array, width: number, height: number) {
   return texture;
 }
 
-/** 岸までの距離の表の、方位の分割数。1 つが岸の辺りで約 8m */
+/** 陸の表の、方位の分割数。1 つが岸の辺りで約 8m */
 const SHORE_W = 1024;
 
+/** 方位ごとの陸：手前の岸までの距離（km）・奥の端までの距離（km）・街の灯の割合 */
 function bakeShore() {
   const out = new Float32Array(SHORE_W * 4);
   for (let x = 0; x < SHORE_W; x++) {
-    out[x * 4] = shoreRadius(((x + 0.5) / SHORE_W - 0.5) * 360) / 1000;
+    const azimuth = ((x + 0.5) / SHORE_W - 0.5) * 360;
+    const land = [shoreRadius(azimuth) / 1000, landEnd(azimuth) / 1000, townShare(azimuth)];
+    out.set(land, x * 4);
   }
   return out;
 }

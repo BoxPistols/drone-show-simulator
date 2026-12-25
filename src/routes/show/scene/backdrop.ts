@@ -63,8 +63,11 @@ float cloudsAt(vec3 d) {
   return 1.0 + 1.2 * (cloud - 0.5) * smoothstep(0.0, 0.06, d.y) * smoothstep(0.75, 0.1, d.y);
 }
 
-/** 岸より奥の地面。低い目の高さでは建物の足元に隠れ、上から見ると通りの灯の並びが見える */
-vec3 landAt(vec2 p, vec3 haze, vec2 dx, vec2 dy) {
+/** 岸より奥の地面。低い目の高さでは建物の足元に隠れ、上から見ると通りの灯の並びが見える。share は街の灯の割合 */
+vec3 landAt(vec2 p, vec3 haze, float share, vec2 dx, vec2 dy) {
+  // 人家の無い岬は、林で少し暗い
+  vec3 ground = vec3(0.0035, 0.0036, 0.0042) * (0.5 + 0.5 * share) + haze * 0.05;
+  if (share < 0.01) return ground;
   // 向きの違う 2 枚を街区ごとに選び、通りの列が地平まで一直線に続かないようにする。
   // 選ぶ形と街の濃淡には、波の画像のゆるい濃淡（B）を大きく引き伸ばして使う
   vec2 area = vec2(texture2D(tWaves, p / 2600.0).b, texture2D(tWaves, p.yx / 7100.0).b);
@@ -75,7 +78,7 @@ vec3 landAt(vec2 p, vec3 haze, vec2 dx, vec2 dy) {
     smoothstep(0.47, 0.53, area.x)
   );
   float dense = smoothstep(0.3, 0.7, area.y);
-  return vec3(0.0035, 0.0036, 0.0042) + haze * 0.05 + lamps * uTownLight * (0.25 + 0.75 * dense);
+  return ground + lamps * uTownLight * share * (0.25 + 0.75 * dense);
 }
 
 vec3 seaAt(vec3 d) {
@@ -87,15 +90,16 @@ vec3 seaAt(vec3 d) {
   float air = exp(min(400.0 - far, 0.0) / ${HAZE_M.toFixed(1)});
   vec3 haze = far > 400.0 ? skyAt(vec3(d.x, 0.0, d.z)) : vec3(0.0);
 
-    float foot = uPixel * far / down; // 1 画素が奥行きの方向に覆う長さ m
+  float foot = uPixel * far / down; // 1 画素が奥行きの方向に覆う長さ m
   vec2 ahead = d.xz / max(length(d.xz), 1e-4);
 
-  // 岸の内側なら地面。近い海では調べない
+  // 手前の岸と奥の端の間なら地面。近い海では調べない
   float out2 = dot(p, p);
   if (out2 > 1.2e6) {
-    float shore = texture2D(tShore, vec2(atan(p.x, -p.y) * 0.15915494 + 0.5, 0.5)).r * 1000.0;
-    if (out2 > shore * shore) {
-      return mix(haze, landAt(p, haze, vec2(-ahead.y, ahead.x) * uPixel * far, ahead * foot), air);
+    vec3 land = texture2D(tShore, vec2(atan(p.x, -p.y) * 0.15915494 + 0.5, 0.5)).rgb;
+    vec2 edge = land.xy * land.xy * 1.0e6; // km → m の 2 乗
+    if (out2 > edge.x && out2 < edge.y) {
+      return mix(haze, landAt(p, haze, land.z, vec2(-ahead.y, ahead.x) * uPixel * far, ahead * foot), air);
     }
   }
 
@@ -107,8 +111,8 @@ vec3 seaAt(vec3 d) {
   if (keep.y > 0.01) slope += waves(vec2(p.y, -p.x), WAVE_SIZE.y, vec2(0.42, 0.27)).yx * vec2(-1.0, 1.0) * WAVE_TILT.y * keep.y;
   if (keep.z > 0.01) slope += waves(p, WAVE_SIZE.z, vec2(-1.9, -0.8)) * WAVE_TILT.z * keep.z;
 
-      if (uWaves > 2.5) {
-        // 風の当たる所と凪いだ所。大きくゆるい濃淡 2 つで、波の強さを 0.5〜1.6 倍に変える（見た目）
+  if (uWaves > 2.5 && keep.z > 0.01) {
+    // 風の当たる所と凪いだ所。大きくゆるい濃淡 2 つで、波の強さを 0.5〜1.6 倍に変える（見た目）
     float gust = texture2D(tWaves, p / 830.0 + 0.2).b * 0.6 + texture2D(tWaves, p.yx / 310.0).b * 0.4;
     slope *= 0.5 + 1.1 * smoothstep(0.3, 0.7, gust);
   }
@@ -116,16 +120,20 @@ vec3 seaAt(vec3 d) {
   // フレネル（Schlick の近似、水の正面の反射率 0.02）。浅い角度ではこちらを向いた波の面だけが見えるので、粗さの分だけ立てる
   float facing = max(dot(n, -d), 0.0);
   facing = sqrt(facing * facing + 1.6 * rough);
-  float fresnel = 0.02 + 0.98 * pow(1.0 - min(facing, 1.0), 5.0);
+  float graze = 1.0 - min(facing, 1.0);
+  float fresnel = 0.02 + 0.98 * graze * graze * graze * graze * graze;
 
   vec3 r = reflect(d, n);
+  // 向こうへ倒れた面の反射は水平より下を向くが、実際には手前の波に隠れるか、隣の波がさらに上の空を映す。
+  // 地平の色がそのまま点々と出ないよう、反射の仰角を視線の俯角の 0.6 倍より下げない（平らな面の角度は変えない）
+  r.y = sqrt(r.y * r.y + down * down) - 0.4142 * down;
   vec3 light = skyAt(vec3(r.x, sqrt(r.y * r.y + 3.0 * rough), r.z));
 
   if (uMirror > 0.0) {
     // 傾いた面で反射した先を灯の辺りまで伸ばし、海面で折り返して、画面のどこに当たるかを求める
-        float reach = max(-dot(p, ahead), 200.0);
+    float reach = max(-dot(p, ahead), 200.0);
     vec3 to = r * (reach / max(length(r.xz), 0.05));
-    vec3 v = mat3(viewMatrix) * vec3(p.x + to.x - cameraPosition.x, -abs(to.y) - cameraPosition.y, p.y + to.z - cameraPosition.z);
+    vec3 v = mat3(viewMatrix) * vec3(p.x + to.x - cameraPosition.x, -to.y - cameraPosition.y, p.y + to.z - cameraPosition.z);
     vec2 ndc = (vec2(projectionMatrix[0][0], projectionMatrix[1][1]) * v.xy + projectionMatrix[2].xy * v.z) / max(-v.z, 1e-3);
     vec4 lamps = texture2D(tMirror, vec2(ndc.x / uFrame.x * 0.5 + 0.5, (ndc.y - uFrame.y) / (uFrame.z - uFrame.y)));
     light = light * (1.0 - min(lamps.a, 1.0)) + lamps.rgb * uMirror;
@@ -134,11 +142,11 @@ vec3 seaAt(vec3 d) {
   // 水の中から返る光（深い所の色）。映り込みの無い分だけ見える
   vec3 sea = mix(vec3(0.0013, 0.0023, 0.0035), light, fresnel);
 
-    // 機体群全体の照り返し：広い光源として、編隊の下から手前へ淡く広がる。1 機ずつの映り込みがある間は弱くする
+  // 機体群全体の照り返し：広い光源として、編隊の下から手前へ淡く広がる。1 機ずつの映り込みがある間は弱くする
   vec3 toShow = SHOW - vec3(p.x, 0.0, p.y);
   float near2 = dot(toShow, toShow);
   vec3 h = normalize(toShow / sqrt(near2) - d);
-    vec2 z = h.xz / h.y + slope;
+  vec2 z = h.xz / h.y + slope;
   // 編隊は横に広いので、横（視線と直角）の向きには広く受ける。0.05 は幅 90m の編隊を手前の海から見た広がり
   vec2 lobe = 2.0 * (rough + vec2(0.05, 0.012));
   z = vec2(dot(z, vec2(-ahead.y, ahead.x)), dot(z, ahead));
@@ -150,7 +158,7 @@ vec3 seaAt(vec3 d) {
 
 void main() {
   vec3 d = normalize(vRay);
-      vec3 c = d.y > 0.0 ? skyAt(d) * cloudsAt(d) : seaAt(d);
+  vec3 c = d.y > 0.0 ? skyAt(d) * cloudsAt(d) : seaAt(d);
   // もやに散った機体群の光。編隊の中心と視線の離れが小さいほど明るい
   vec3 to = SHOW - cameraPosition;
   float t = max(dot(to, d), 0.0);
@@ -162,7 +170,7 @@ void main() {
 
 export function createBackdrop(o: {
   waves: THREE.Texture;
-  /** 方位ごとの岸までの距離（km） */
+  /** 方位ごとの陸：手前の岸（km）・奥の端（km）・街の灯の割合 */
   shore: THREE.Texture;
   town: THREE.Texture;
   reflections: Pick<Reflections, 'texture' | 'frame'>;

@@ -17,6 +17,24 @@ import type { Band } from './roofline';
 const MARGIN_X = 1.1;
 const MARGIN_BOTTOM = 1.4;
 
+/** 頂点と画素の両方で使う、筋の横の広がり */
+const SPREAD = /* glsl */ `
+uniform float uTexel; // 描画先の 1 画素が横に見込む角度
+/**
+ * 海面の点での筋の横の広がり m。x = 灯の大きさの分、y = 波の横向きの傾きによるにじみの分。
+ * seen・lit は、その点から目・灯までの距離 m。横に q だけずれた点が灯を映すには q ÷ mix(eye, high, t) の傾きが要る。
+ * 2.6 は、(1 - 横²)² の形の標準偏差を正規分布に合わせる倍数。SIDEWAYS は浅い角度で見るときだけ効かせる
+ */
+vec2 spread(float size, float seen, float lit, float eye, float high, float s) {
+  float t = seen / (seen + lit);
+  return vec2(0.5 * size * t, 2.6 * mix(SIDEWAYS, 1.0, eye / seen) * s * mix(eye, high, t));
+}
+/** 筋の半幅 m。描画先の画素より細くはしない（広げた分は、明るさのほうを下げる） */
+float halfWidth(vec2 w, float seen) {
+  return max(w.x + w.y, uTexel * seen);
+}
+`;
+
 const VERTEX = /* glsl */ `
 attribute vec3 aAt; // 灯の位置 m
 attribute vec3 aColor; // 線形 RGB
@@ -26,14 +44,14 @@ attribute vec3 aColor; // 線形 RGB
   attribute vec4 aShape; // 直径（街並みの帯なら幅）m、明滅のずれ、航路、街並みの帯なら 1
 #endif
 uniform vec3 uFrame; // 描画先の範囲（NDC）：横の半幅・下端・上端
-uniform float uTexel; // 描画先の 1 画素が横に見込む角度
 uniform float uBlink;
 uniform float uShine;
 varying vec3 vLight;
-varying vec4 vSea; // 海面の点までの水平距離、横の位置 -1〜1、灯までの水平距離、灯の高さ
-varying vec4 vBeam; // 光の強さ、筋の両端の傾き（手前・奥）、街並みの帯なら 1
+varying vec4 vSea; // 目の真下から海面の点までの距離、筋の中心線からの横のずれ、灯の真下までの距離、灯の高さ（m）
+varying vec4 vBeam; // 直径（街並みの帯なら幅）m、筋の両端の傾き（手前・奥）、街並みの帯なら 1
 ${WAVE_LAYERS}
 ${SHIP_DRIFT}
+${SPREAD}
 /** 筋を描く範囲。必要な傾きが、傾きの標準偏差のこの倍数になる所まで */
 const float CUT = 3.0;
 void main() {
@@ -43,31 +61,27 @@ void main() {
   float eye = max(cameraPosition.y, 0.5);
   float high = max(at.y, 0.2);
   vec2 to = at.xz - cameraPosition.xz;
-  float far = max(length(to), 1.0);
-  vec2 dir = to / far;
+  float far = length(to);
+  vec2 dir = far > 0.01 ? to / far : vec2(0.0, 1.0);
   bool band = aShape.w > 0.5;
+  bool tip = position.y < 0.5;
 
-  // 平らな海なら映る所と、そこでの波の傾きのばらつき。奥ほど波が細かくなるので、奥の端は描かない波の全部で取る
+  // 平らな海なら映る所での、波の傾きのばらつき。奥ほど波が細かくなるので、奥の端は描かない波の全部で取る
   float mirror = far * eye / (eye + high);
   float calm = sqrt(roughness(waveKeep(uPixel * (mirror * mirror + eye * eye) / eye * 1.5)));
   float rough = sqrt(roughness(vec3(0.0)));
-  // 両端の距離 x。小さい角度では「必要な傾き = (eye / x - high / (far - x)) / 2」なので、2 次式で解ける
-  float steep = (eye + high) / far;
-  vec2 reach = 2.0 * CUT * vec2(calm, rough) * (1.0 + steep * steep);
-  float b = high + eye + reach.x * far;
-  float nearEnd = (b - sqrt(max(b * b - 4.0 * reach.x * eye * far, 0.0))) / (2.0 * reach.x);
-  b = high + eye - reach.y * far;
-  float farEnd = (sqrt(b * b + 4.0 * reach.y * eye * far) - b) / (2.0 * reach.y);
-  bool tip = position.y < 0.5;
-  float x = tip ? (band ? far : min(farEnd, far * 0.9995)) : nearEnd;
+  // 端の位置 x。必要な傾きは tan((目の仰角 - 灯の仰角) / 2) なので、それがちょうど k になる所は 2 次式で求まる
+  float k = CUT * (tip ? -rough : calm);
+  float turn = 2.0 * k / (1.0 - k * k); // tan(2 atan k)
+  float b = eye + high + turn * far;
+  float x = (b - sqrt(b * b - 4.0 * turn * eye * (far - turn * high))) / (2.0 * turn);
+  if (band && tip) x = far;
 
-  // 横の半幅：灯の大きさ + 波の横向きの傾きによるにじみ。描画先の画素より細くはせず、その分だけ暗くする
-  float own = aShape.x * 0.5 * x / far;
-  float smear = 2.6 * SIDEWAYS * (tip ? rough : calm) * mix(eye, high, x / far);
-  float wide = max(own + smear, uTexel * sqrt(x * x + eye * eye));
-  float disc = 0.7854 * aShape.x * aShape.x;
-  vBeam = vec4(disc * POWER * smear / wide, CUT * calm, CUT * rough, aShape.w);
-  if (band) wide = own;
+  // 街並みの帯は、隣の帯と三角形の重みで重ねてつなぐ。半幅を帯の間隔と同じにすると、重みの合計がどこでも 1 になる
+  float seen = length(vec2(x, eye));
+  float wide = band
+    ? aShape.x * x / far
+    : halfWidth(spread(aShape.x, seen, length(vec2(far - x, high)), eye, high, abs(k) / CUT), seen);
   vec2 p = cameraPosition.xz + dir * x + vec2(-dir.y, dir.x) * position.x * wide;
 
   vec4 clip = projectionMatrix * viewMatrix * vec4(p.x, 0.0, p.y, 1.0);
@@ -75,7 +89,8 @@ void main() {
   float wave = 0.5 + 0.5 * sin(6.2831853 * (uTime / 3.0 + aShape.y));
   float blink = aShape.y > 0.0 ? mix(1.0, 0.06 + 0.94 * wave * wave, uBlink) : 1.0;
   vLight = aColor * uShine * blink * drift.z;
-  vSea = vec4(x, position.x, far, high);
+  vSea = vec4(x, position.x * wide, far, high);
+  vBeam = vec4(aShape.x, CUT * calm, CUT * rough, aShape.w);
 }
 `;
 
@@ -84,32 +99,38 @@ varying vec3 vLight;
 varying vec4 vSea;
 varying vec4 vBeam;
 ${WAVE_LAYERS}
+${SPREAD}
 /** 正規分布の累積の近似 */
 float below(float t) {
   return 1.0 / (1.0 + exp(-1.7 * t));
 }
 void main() {
   float eye = max(cameraPosition.y, 0.5);
-  float dist2 = vSea.x * vSea.x + eye * eye;
-  float s2 = roughness(waveKeep(uPixel * dist2 / eye));
-  vec2 down = vec2(vSea.x, eye) / sqrt(dist2); // 見下ろす角の余弦と正弦
-  vec2 lamp = vec2(max(vSea.z - vSea.x, 0.01), vSea.w); // 海面の点から見た灯の場所
-  float apart2 = dot(lamp, lamp);
-  vec2 up = lamp / sqrt(apart2);
+  float high = vSea.w;
+  float seen = length(vec2(vSea.x, eye));
+  float lit = length(vec2(vSea.z - vSea.x, high));
+  vec2 down = vec2(vSea.x, eye) / seen; // 見下ろす角の余弦と正弦
+  vec2 up = vec2(vSea.z - vSea.x, high) / lit; // 灯を見上げる角の余弦と正弦
+  float s2 = roughness(waveKeep(uPixel * seen / down.y));
+  float s = sqrt(s2);
   // 灯がちょうど映る面の傾き
   float need = (up.x - down.x) / (up.y + down.y);
   if (vBeam.w > 0.5) {
     // 街並み：地平から屋根までのどこかを映す割合。空を隠す分を A に持つ
-    float s = sqrt(s2);
     float level = (1.0 - down.x) / down.y;
-    float cover = (1.0 - below(need / s) / below(level / s)) * (1.0 - abs(vSea.y));
+    float weight = max(1.0 - abs(vSea.y) * vSea.z / (vBeam.x * vSea.x), 0.0);
+    float cover = (1.0 - below(need / s) / below(level / s)) * weight;
     gl_FragColor = vec4(vLight * cover, cover);
     return;
   }
+  vec2 w = spread(vBeam.x, seen, lit, eye, high, s);
+  float wide = halfWidth(w, seen);
+  float across = vSea.y / wide;
+  float side = max(1.0 - across * across, 0.0);
   // Cox-Munk（1954）のきらめきの式。光の強さ × 傾きの確率 ÷ (4 × 灯までの距離² × 見下ろす角の正弦)。灯そのものより明るくはしない
-  float glint = vBeam.x * exp(-need * need / (2.0 * s2)) / (25.1327 * s2 * apart2 * down.y);
+  float power = 0.7854 * vBeam.x * vBeam.x * POWER * w.y / wide;
+  float glint = power * exp(-need * need / (2.0 * s2)) / (25.1327 * s2 * lit * lit * down.y);
   float ends = 1.0 - smoothstep(0.7, 1.0, abs(need) / (need > 0.0 ? vBeam.y : vBeam.z));
-  float side = 1.0 - vSea.y * vSea.y;
   gl_FragColor = vec4(vLight * min(glint, 1.0) * ends * side * side, 0.0);
 }
 `;
@@ -140,10 +161,10 @@ export interface SharedUniforms {
  * 灯の光の強さの倍率（見た目）。画面の白は 1 で頭打ちだが、実際の灯はその何倍も明るいので、映り込みではその分を足す。
  * 街の灯は 1.3km 以上離れて弱まるので、岸の近くの筋が見える程度まで大きくする
  */
-const DRONE_POWER = 2.2;
+const DRONE_POWER = 4;
 const LAMP_POWER = 60;
 /** 機体の筋の横のにじみの倍率（見た目）。式のとおり（1）だと 660 本が溶け合って 1 枚の板に見えるので、1 機ずつの筋が分かる細さにする */
-const DRONE_SIDEWAYS = 0.5;
+const DRONE_SIDEWAYS = 0.35;
 
 export function createReflections(o: {
   positions: THREE.BufferAttribute;
@@ -208,7 +229,7 @@ export function createReflections(o: {
     { aAt: at, aColor: color },
     o.count,
     { value: 1 },
-    { DRONES: '', POWER: DRONE_POWER.toFixed(1), SIDEWAYS: DRONE_SIDEWAYS.toFixed(1) }
+    { DRONES: '', POWER: DRONE_POWER.toFixed(1), SIDEWAYS: DRONE_SIDEWAYS.toFixed(2) }
   );
 
   const lamps = o.city.lights.filter((l) => l.streak > 0);

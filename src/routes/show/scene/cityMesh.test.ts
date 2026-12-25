@@ -49,6 +49,16 @@ describe('buildMesh', () => {
     }
   });
 
+  it('fades the light of a wall toward its top', () => {
+    const lit = box(-1300, { emit: [0.1, 0.1, 0.1], fade: 0.4 });
+    const { position, tone } = buildMesh({ ridges: [], boxes: [lit] });
+    for (let i = 0; i < position.length / 3; i++) {
+      // 向きごとの明るさ（SIDE_SHADE）は、空の光を返す割合（最後の値）にも同じだけ掛かっている
+      const own = tone[i * 4]! / tone[i * 4 + 3]!;
+      expect(own).toBeCloseTo(position[i * 3 + 1]! > 1 ? 0.04 : 0.1, 5);
+    }
+  });
+
   it('keeps the windows of a wall inside one kind of panel', () => {
     const { facade } = buildMesh(makeCity());
     for (let i = 0; i < facade.length; i += 16) {

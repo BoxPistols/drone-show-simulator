@@ -38,11 +38,11 @@ const LOOKS: Readonly<Record<SkyKey, SkyLook>> = {
     sunAzimuth: null,
     sunSide: [],
     farSide: [
-      [0, [0.0046, 0.0066, 0.0112]],
-      [6, [0.0038, 0.0058, 0.0108]],
-      [20, [0.0028, 0.0045, 0.0096]],
-      [50, [0.0021, 0.0035, 0.0082]],
-      [90, [0.0018, 0.003, 0.0074]],
+      [0, [0.0045, 0.0067, 0.0122]],
+      [6, [0.0037, 0.0059, 0.012]],
+      [20, [0.0027, 0.0046, 0.0111]],
+      [50, [0.002, 0.0036, 0.0096]],
+      [90, [0.0017, 0.003, 0.0086]],
     ],
     cityGlow: [0.033, 0.0225, 0.0125],
   },
@@ -95,7 +95,7 @@ const SUN_SPREAD = 46;
 /** 街明かりが空へ広がる幅（度）と、上へ薄れる高さ（度）。見た目 */
 const GLOW_SPREAD = 50;
 const GLOW_LOW = 5.5;
-const GLOW_HIGH = 22;
+const GLOW_HIGH = 20;
 
 /** 仰角（度）を、色が大きく変わる地平の近くほど細かい目盛りに直す。表の縦の位置と同じ */
 const rowOf = (elevation: number) => Math.sqrt(Math.sin((elevation * Math.PI) / 180));
@@ -165,11 +165,11 @@ export function skyColor(key: SkyKey, azimuth: number, elevation: number): Rgb {
   }
   const side = wrapDegrees(azimuth) / GLOW_SPREAD;
   const glow =
-    Math.exp(-side * side) * (0.78 * Math.exp(-el / GLOW_LOW) + 0.22 * Math.exp(-el / GLOW_HIGH));
+    Math.exp(-side * side) * (0.82 * Math.exp(-el / GLOW_LOW) + 0.18 * Math.exp(-el / GLOW_HIGH));
   return [r + look.cityGlow[0] * glow, g + look.cityGlow[1] * glow, b + look.cityGlow[2] * glow];
 }
 
-/** 表の縦の位置（0〜1）と仰角（度）の関係。シェーダーの skyUv() と対 */
+/** 表の縦の位置（0〜1）と仰角（度）の関係。シェーダーの skyAt()（optics.ts）と対 */
 export function elevationAt(v: number): number {
   return (Math.asin(Math.min(1, v * v)) * 180) / Math.PI;
 }

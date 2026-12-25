@@ -115,9 +115,9 @@ function addRooftops(city: City, roofs: readonly Roof[], rand: () => number): vo
       wall,
       route: 0,
     };
-    // 塔のいくつかは、頂の囲いを淡く照らしている
-    const lit = y > 90 && rand() < 0.5 ? 0.05 : 0;
-    const emit = [lit, lit * 1.15, lit * 1.4] as const;
+    // 塔のいくつかは、頂の囲いを淡く照らしている。強さと色は塔ごとに違う
+    const lit = y > 90 && rand() < 0.45 ? 0.02 + 0.045 * rand() : 0;
+    const emit = dimmed(rand() < 0.6 ? LAMP.cool : LAMP.soft, lit);
     city.boxes.push({ ...room, y, w: w * share, d: d * 0.55, h, emit });
     if (y > MAST_HEIGHT) {
       const mast = 18 + 12 * rand();
@@ -177,7 +177,7 @@ export function addTown(city: City, rand: () => number): void {
           const corner = { x: at.x + Math.cos(yaw) * across, z: at.z - Math.sin(yaw) * across };
           addLight(city, corner, GROUND + h + 1.5, dimmed(LAMP.red, 0.85), 3, {
             blink,
-            streak: 0.05,
+            streak: 0.02,
           });
         }
       }

@@ -16,6 +16,8 @@ export interface Band {
   color: Rgb;
 }
 
+/** いちばん手前の列までのおよその距離（m）。奥の建物の高さを、ここから見た高さに直して比べる */
+const FRONT_M = 1300;
 /** 帯の幅と、高さを平均するための細かい刻み（度） */
 const BAND_DEG = 2;
 const STEP_DEG = 0.25;
@@ -33,8 +35,7 @@ export function skylineBands(city: Pick<City, 'boxes'>, panels: readonly Rgb[]):
     const color = panels[b.panel]!;
     for (let s = Math.ceil((az - half) / STEP_DEG); s <= (az + half) / STEP_DEG; s++) {
       const i = (((s + slots / 2) % slots) + slots) % slots;
-      // 遠い建物ほど低く見えるので、いちばん手前の列の距離に直した高さで比べる
-      top[i] = Math.max(top[i]!, ((b.y + b.h) * 1300) / r);
+      top[i] = Math.max(top[i]!, ((b.y + b.h) * FRONT_M) / r);
       near[i] = Math.min(near[i]!, r);
       for (let ch = 0; ch < 3; ch++) sum[i * 4 + ch]! += color[ch]! * b.glow * b.h;
       sum[i * 4 + 3]! += b.h;
@@ -55,7 +56,7 @@ export function skylineBands(city: Pick<City, 'boxes'>, panels: readonly Rgb[]):
     const k = 1 / c[3]!;
     bands.push({
       ...polar(i * STEP_DEG - 180 + BAND_DEG / 2, radius),
-      height: (height * radius) / 1300,
+      height: (height * radius) / FRONT_M,
       width: (radius * BAND_DEG * Math.PI) / 180,
       color: [c[0]! * k, c[1]! * k, c[2]! * k],
     });
