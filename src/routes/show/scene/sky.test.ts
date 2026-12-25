@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { SKIES } from '~/lib/formations';
 import type { SkyKey } from '~/types/formations';
+import { screenValue } from './glsl';
 import { bakeSky, elevationAt, type Rgb, SKY_H, SKY_W, skyColor, wrapDegrees } from './sky';
 
 const KEYS: SkyKey[] = ['night', 'twilight', 'dawn'];
@@ -33,6 +35,17 @@ describe('skyColor', () => {
     const high = skyColor(key, sun, 40);
     expect(luminance(high)).toBeLessThan(luminance(toward) / 3);
     expect(high[2]).toBeGreaterThan(high[0]);
+  });
+
+  it.each(KEYS)('舞台ができるまで見せる %s の空が、舞台の空と同じ色に見える', (key) => {
+    // 既定の視点で、画面の上端・中ほど・水平線に当たる仰角（度）
+    [29.4, 11.7, 0].forEach((elevation, i) => {
+      const hex = SKIES[key].bg[i]!;
+      skyColor(key, 0, elevation).forEach((light, c) => {
+        const shown = parseInt(hex.slice(1 + c * 2, 3 + c * 2), 16);
+        expect(Math.abs(shown - screenValue(light) * 255)).toBeLessThan(9);
+      });
+    });
   });
 
   it.each(KEYS)('leaves a visible horizon over the open sea in %s', (key) => {

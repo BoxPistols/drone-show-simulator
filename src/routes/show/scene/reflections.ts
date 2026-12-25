@@ -142,6 +142,8 @@ export interface Reflections {
   /** uShine = 街の灯の筋の強さ */
   readonly uniforms: { uShine: THREE.IUniform<number> };
   resize(width: number, height: number): void;
+  /** シェーダーの準備を始める（終わるのは待たない） */
+  compile(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void;
   /** 海が画面に入らない向きなら描かずに false */
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): boolean;
   dispose(): void;
@@ -297,6 +299,9 @@ export function createReflections(o: {
     uniforms: { uShine },
     resize(width, height) {
       if (target.width !== width || target.height !== height) target.setSize(width, height);
+    },
+    compile(renderer, camera) {
+      renderer.compile(scene, camera);
     },
     render(renderer, camera) {
       // 明るさをそのまま持つ描画先を使えない端末では、映り込みなしの海にする

@@ -40,6 +40,8 @@ export interface SceneEnvironment {
   setGlow(r: number, g: number, b: number, strength: number): void;
   /** elapsed は再生中だけ進む秒。一時停止中は同じ値で呼ばれる */
   update(elapsed: number, camera: THREE.PerspectiveCamera): void;
+  /** 映り込みの下描きに使うシェーダーの準備を始める（group の中の材料は、舞台ごと準備する） */
+  compile(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void;
   dispose(): void;
 }
 
@@ -206,6 +208,7 @@ export function createEnvironment(o: {
   return {
     group,
     setSky,
+    compile: (renderer, camera) => reflections.compile(renderer, camera),
     setQuality(q) {
       level = LEVELS[q];
       applyLevel();
