@@ -5,7 +5,7 @@ import { ToastProvider } from '~/components/ui/ToastProvider';
 import { MAINT_KEY } from '~/hooks/maintenance';
 import { ChoreographyPage } from './ChoreographyPage';
 import { draft } from './draft';
-import { PROGRAMME_KEY } from './programme';
+import { PRESETS_KEY, PROGRAMME_KEY } from './programme';
 
 const page = (
   <ToastProvider>
@@ -70,6 +70,25 @@ describe('<ChoreographyPage>', () => {
     Object.defineProperty(window, 'localStorage', real);
     expect(screen.getByRole('status')).toHaveTextContent('保存できませんでした');
     expect(screen.getByText('未保存')).toBeInTheDocument();
+  });
+
+  it('プリセットは、ほかのタブで保存した分を消さずに足し引きする', async () => {
+    const body = { savedAt: 1, bpm: 120, formations: [{ id: 'bear', dur: 20 }] };
+    const store = (presets: object) => localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+    const names = () => Object.keys(JSON.parse(localStorage.getItem(PRESETS_KEY)!) as object);
+    openPage();
+    store({ 秋: body }); // このページを開いた後に、ほかのタブで保存した
+    await userEvent.click(screen.getByRole('button', { name: 'ファイル' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /プリセット/ }));
+    expect(screen.getByText('秋')).toBeInTheDocument();
+    store({ 秋: body, 冬: body });
+    await userEvent.type(screen.getByLabelText(/名前を付けて保存/), '春');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+    expect(names().sort()).toEqual(['冬', '春', '秋']);
+    store({ 秋: body, 冬: body, 春: body, 夏: body });
+    await userEvent.click(screen.getByRole('button', { name: '秋 を削除' }));
+    await userEvent.click(screen.getByRole('button', { name: '秋 を本当に削除' }));
+    expect(names().sort()).toEqual(['冬', '夏', '春']);
   });
 
   it('既定の 9 演目に戻せて、元に戻すで取り消せる', async () => {

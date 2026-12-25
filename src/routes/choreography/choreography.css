@@ -4,6 +4,7 @@
  * 幅ごとの割り付け
  *   1000px 以上  演目 | プレビュー | 設定、演目とプレビューの下にタイムライン。画面に全部収め、列ごとに送る
  *   640〜999px   プレビュー → タイムライン → 演目 | 設定 を縦に積み、ページごと送る
+ *                （背が 500px 以下の横向きの携帯では、左にプレビュー、右に残りの全部。右だけを送る）
  *   639px 以下   プレビュー → タイムライン → 「演目」「設定」の切り替え
  * 1000px と、操作欄を 2 行に分ける 759px は、読み込んだ曲の名前が数文字は見える幅から決めた
  * （操作欄を 1 行に収めるのに約 620px。曲があると、長さと「外す」で約 100px 増える）
@@ -879,11 +880,40 @@
   }
 }
 
-/* ==== 759px 以下：操作欄を 2 行に分け、保存のボタンの文字を短くする ==== */
-@media (max-width: 759px) {
-  .ch-save .wide {
+/* ==== 横向きの携帯：縦に積むとプレビューが画面の外へ出るので、左に置いたままにして右だけを送る ==== */
+@media (min-width: 640px) and (max-width: 999px) and (max-height: 500px) {
+  .ch-body {
+    grid-template:
+      'preview timeline' auto
+      'preview list' auto
+      'preview inspector' auto
+      / 44% minmax(0, 1fr);
+  }
+  .ch-preview {
+    position: sticky;
+    top: 0;
+    /* 上のメニュー（--nav-h）と、このページの見出し（ボタン 44 ＋ 余白 12 ＋ 線 1 = 57px）を除いた高さ */
+    height: calc(100dvh - var(--nav-h) - 57px);
+  }
+  .ch-timeline {
+    border-top: 0;
+  }
+  /* 右の列は、中身の高さのまま積む（演目の一覧の中で別に送らせない） */
+  .ch-list {
+    min-height: auto;
+  }
+  .ch-rows {
+    flex: none;
+    overflow: visible;
+  }
+  /* 総尺は見出しの行にも出ているので省き、再生と拡大を 1 行に収める */
+  .tr-total {
     display: none;
   }
+}
+
+/* ==== 操作欄を 2 行に分ける：759px 以下と、右の列に置く横向きの携帯 ==== */
+@media (max-width: 759px), (max-width: 999px) and (max-height: 500px) {
   .ch-transport {
     flex-wrap: wrap;
     gap: 4px 8px;
@@ -903,6 +933,13 @@
   }
   .tr-song {
     max-width: none;
+  }
+}
+
+/* 保存のボタンの文字を短くする */
+@media (max-width: 759px) {
+  .ch-save .wide {
+    display: none;
   }
 }
 

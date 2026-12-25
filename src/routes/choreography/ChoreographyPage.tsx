@@ -4,6 +4,7 @@ import { Icon } from '~/components/icons/Icon';
 import { fileStamp } from '~/hooks/download';
 import { useFleet } from '~/hooks/useFleet';
 import { useLatestRef } from '~/hooks/useLatestRef';
+import { SAVE_FAILED } from '~/hooks/usePersistedState';
 import { useToast } from '~/hooks/useToast';
 import { useToday } from '~/hooks/useToday';
 import { FORMATIONS } from '~/lib/formations';
@@ -57,8 +58,6 @@ const REWIND_S = 2;
 const SAME_EDIT_MS = 800;
 /** タイムラインの倍率。1 で全体が収まる */
 const ZOOMS = [1, 2, 3, 5, 8] as const;
-
-const SAVE_FAILED = '保存できませんでした。ブラウザの保存領域がいっぱいか、保存を使えない設定です';
 
 /** 開いたときの中身。別のページから戻ったときは、編集の途中から続ける */
 function openEditor() {
@@ -230,7 +229,7 @@ export function ChoreographyPage() {
     }
     setSavedText(text);
     setEverSaved(true);
-    showToast('このブラウザに保存しました');
+    showToast('このブラウザに保存しました。観賞ページの 9 演目は変わりません');
   };
 
   // プリセット
@@ -245,13 +244,14 @@ export function ChoreographyPage() {
     setPresets(next);
     showToast(done);
   };
+  // 書く直前に読み直す。開いた後にほかのタブで保存した分を、消してしまわないように
   const onPresetSave = (name: string) =>
     storePresets(
-      { ...presets, [name]: { savedAt: Date.now(), formations, bpm } },
+      { ...loadPresets(browserStorage()), [name]: { savedAt: Date.now(), formations, bpm } },
       `プリセット「${name}」を保存しました`
     );
   const onPresetDelete = (name: string) => {
-    const { [name]: _gone, ...rest } = presets;
+    const { [name]: _gone, ...rest } = loadPresets(browserStorage());
     storePresets(rest, `プリセット「${name}」を削除しました`);
   };
   const onPresetLoad = (name: string) => {
@@ -352,7 +352,10 @@ export function ChoreographyPage() {
     {
       id: 'presets',
       content: menuRow(<Glyph name="shelf" />, 'プリセット…'),
-      onSelect: () => setPresetsOpen(true),
+      onSelect: () => {
+        setPresets(loadPresets(browserStorage())); // ほかのタブで保存した分も出す
+        setPresetsOpen(true);
+      },
     },
     {
       id: 'import',
