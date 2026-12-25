@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FLEET } from '~/lib/formations';
-import { fleetStats, generateFleet, STATUS_META } from './fleet';
+import { fleetStats, generateFleet } from './fleet';
 
 describe('generateFleet', () => {
   const fleet = generateFleet();
@@ -48,11 +48,5 @@ describe('generateFleet', () => {
     const second = generateFleet();
     expect(second.map((d) => d.id)).toEqual(fleet.map((d) => d.id));
     expect(second.map((d) => d.bat)).toEqual(fleet.map((d) => d.bat));
-  });
-});
-
-describe('STATUS_META', () => {
-  it('covers all status values', () => {
-    expect(Object.keys(STATUS_META)).toEqual(['active', 'charging', 'standby', 'maint']);
   });
 });

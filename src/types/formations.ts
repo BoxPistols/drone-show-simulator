@@ -44,9 +44,6 @@ export interface FleetSnapshot {
   readonly charging: number;
   readonly standby: number;
   readonly maint: number;
-  readonly available: number;
-  readonly nonFlyable: number;
-  readonly reservable: number;
 }
 
 export interface BaseFormation {

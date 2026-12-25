@@ -272,19 +272,13 @@ export const SKIES: Readonly<Record<SkyKey, Sky>> = Object.freeze({
   dawn: { name: 'Dawn', jp: '夜明', bg: ['#1a1228', '#3d2650', '#4f3250'] },
 });
 
-/**
- * Fleet distribution snapshot. Active 600 + Charging 32 + Standby 18 + Maint 10 = 660.
- * Mirror of the deterministic seed used by fleet.tsx generateFleet().
- */
+/** 機体の状態ごとの数。合計は DRONE_COUNT。lib/fleet.ts が、この数のとおりに機体を割り当てる */
 export const FLEET: FleetSnapshot = Object.freeze({
   total: 660,
   active: 600,
   charging: 32,
   standby: 18,
   maint: 10,
-  available: 600,
-  nonFlyable: 10,
-  reservable: 50,
 });
 
 export function findFormation(id: string): ComputedFormation | undefined {

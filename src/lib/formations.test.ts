@@ -195,12 +195,6 @@ describe('FLEET snapshot', () => {
     expect(active + charging + standby + maint).toBe(total);
     expect(total).toBe(660);
   });
-
-  it('exposes derived availability counters', () => {
-    expect(FLEET.available).toBe(FLEET.active);
-    expect(FLEET.nonFlyable).toBe(FLEET.maint);
-    expect(FLEET.reservable).toBe(FLEET.charging + FLEET.standby);
-  });
 });
 
 // 2機の間の最小距離（m）。重なる機体があると実機では飛ばせない

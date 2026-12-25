@@ -106,11 +106,3 @@ export function fleetStats(drones: readonly Drone[]): FleetStats {
   }
   return s;
 }
-
-export const STATUS_META: Readonly<Record<DroneStatus, { jp: string; en: string; chip: string }>> =
-  Object.freeze({
-    active: { jp: '稼働中', en: 'Active', chip: 'chip-ok' },
-    charging: { jp: '充電中', en: 'Charging', chip: 'chip-warn' },
-    standby: { jp: '待機', en: 'Standby', chip: 'chip-standby' },
-    maint: { jp: '整備', en: 'Maintenance', chip: 'chip-err' },
-  });
