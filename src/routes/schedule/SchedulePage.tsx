@@ -1,101 +1,268 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '~/components/icons/Icon';
+import { Modal } from '~/components/ui/Modal';
+import { buildSampleEvents, type CrewStatus, type ScheduleEvent } from '~/data/schedule';
+import { formatDay, formatDistance, isDateKey } from '~/hooks/dates';
+import { saveFile } from '~/hooks/download';
+import { useFleet } from '~/hooks/useFleet';
+import { usePersistedState } from '~/hooks/usePersistedState';
 import { useToast } from '~/hooks/useToast';
-import { CREW, EVENTS } from '~/data/schedule';
+import { useToday } from '~/hooks/useToday';
+import { useUrlState } from '~/hooks/useUrlState';
 import { Calendar } from './components/Calendar';
-import { EventDrawer } from './components/EventDrawer';
+import { EventDetail } from './components/EventDetail';
+import { EventForm } from './components/EventForm';
+import { toCsv } from './exports';
+import { addMonths, monthOf } from './month';
+import {
+  EMPTY_STORE,
+  firstDay,
+  groupByDate,
+  isScheduleStore,
+  sortEvents,
+  STORE_KEY,
+  type ScheduleStore,
+} from './scheduleStore';
 import './schedule.css';
 
-const TODAY_KEY = '2026-04-19';
+interface UrlState {
+  /** 選んだ日。まだ選んでいなければ null（いちばん近い予定の日を出す） */
+  date: string | null;
+}
+
+function readUrl(params: URLSearchParams): UrlState {
+  const date = params.get('date');
+  return { date: isDateKey(date) ? date : null };
+}
+
+function writeUrl({ date }: UrlState): URLSearchParams {
+  return new URLSearchParams(date ? { date } : {});
+}
 
 export function SchedulePage() {
-  const [year, setYear] = useState(2026);
-  const [monthIndex, setMonthIndex] = useState(3);
-  const [selDate, setSelDate] = useState('2026-04-28');
+  const today = useToday();
   const { show: showToast } = useToast();
+  const { drones, stats } = useFleet(today);
+  const [store, setStore] = usePersistedState<ScheduleStore>(
+    STORE_KEY,
+    EMPTY_STORE,
+    isScheduleStore
+  );
+  const [url, patchUrl] = useUrlState(readUrl, writeUrl);
+  /** 矢印ボタンで月だけを動かしたときの月。null なら選んだ日の月 */
+  const [browsing, setBrowsing] = useState<string | null>(null);
+  /** 同じ日に予定が複数あるときに選んだもの */
+  const [eventId, setEventId] = useState<string | null>(null);
+  const [form, setForm] = useState<{ date: string; event: ScheduleEvent | null } | null>(null);
 
-  const goPrevMonth = () => {
-    if (monthIndex === 0) {
-      setMonthIndex(11);
-      setYear((y) => y - 1);
-    } else setMonthIndex((m) => m - 1);
-  };
-  const goNextMonth = () => {
-    if (monthIndex === 11) {
-      setMonthIndex(0);
-      setYear((y) => y + 1);
-    } else setMonthIndex((m) => m + 1);
-  };
-  const goToday = () => {
-    setYear(2026);
-    setMonthIndex(3);
-    setSelDate('2026-04-19');
-    showToast('今日 (2026-04-19) に移動');
+  const events = useMemo(
+    () => sortEvents([...(store.hideSample ? [] : buildSampleEvents(today)), ...store.events]),
+    [store.hideSample, store.events, today]
+  );
+  const byDate = useMemo(() => groupByDate(events), [events]);
+
+  const date = url.date ?? firstDay(events, today);
+  const month = browsing ?? monthOf(date);
+  const dayEvents = byDate.get(date) ?? [];
+  const event = dayEvents.find((e) => e.id === eventId) ?? dayEvents[0];
+
+  // 別の予定に替わったら、中身を上から見せる（前の予定を途中まで送った位置のままだと、名前も時刻も見えない）
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+  }, [date, event?.id]);
+
+  const select = useCallback(
+    (next: string) => {
+      patchUrl({ date: next });
+      setBrowsing(null);
+      setEventId(null);
+    },
+    [patchUrl]
+  );
+
+  const prevEvent = [...events].reverse().find((e) => e.date < date);
+  const nextEvent = events.find((e) => e.date > date);
+
+  const saveEvent = (saved: ScheduleEvent) => {
+    setStore((prev) => ({
+      ...prev,
+      events: [...prev.events.filter((e) => e.id !== saved.id), saved],
+    }));
+    setForm(null);
+    select(saved.date);
+    setEventId(saved.id);
+    showToast(`「${saved.title}」を保存しました`);
   };
 
-  const onInviteCrew = () => showToast(`クルー ${String(CREW.length)} 名に招集通知を送信 (mock)`);
-  const onExportCsv = () => {
-    const header = 'date,type,title,venue,time,duration,drones,audience';
-    const rows = Object.entries(EVENTS).map(([d, e]) =>
-      [
-        d,
-        e.type,
-        e.title,
-        e.venue,
-        e.time,
-        e.duration ?? '',
-        e.drones ?? '',
-        e.audience ?? '',
-      ].join(',')
-    );
-    const csv = [header, ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'astra-flock-schedule.csv';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(`CSV 書出: ${String(rows.length)} 公演 → astra-flock-schedule.csv`);
+  const deleteEvent = (target: ScheduleEvent) => {
+    setStore((prev) => ({ ...prev, events: prev.events.filter((e) => e.id !== target.id) }));
+    // 削除した後も同じ日に留まる
+    select(date);
+    showToast(`「${target.title}」を削除しました`);
   };
-  const onAddEvent = () => showToast('新規公演フォーム (mock) — 未接続');
 
-  const selEvent = EVENTS[selDate];
+  const setCheck = (id: string, item: string, done: boolean) =>
+    setStore((prev) => ({
+      ...prev,
+      checks: { ...prev.checks, [id]: { ...prev.checks[id], [item]: done } },
+    }));
+
+  const setCrew = (id: string, name: string, status: CrewStatus) =>
+    setStore((prev) => ({
+      ...prev,
+      crew: { ...prev.crew, [id]: { ...prev.crew[id], [name]: status } },
+    }));
+
+  const exportCsv = () => {
+    saveFile(`運航予定-${today}.csv`, toCsv(events), 'text/csv');
+    showToast(`予定 ${String(events.length)}件を CSV に保存しました`);
+  };
 
   return (
     <main className="sc-main" aria-label="運航スケジュール">
       <header className="sc-head">
-        <div>
-          <h1 className="jp" style={{ margin: 0 }}>
-            運航スケジュール
-          </h1>
-          <div className="en">Flight Schedule — Spring Season 2026</div>
-        </div>
-        <div className="sc-actions">
-          <button type="button" className="sc-btn" onClick={onInviteCrew}>
-            クルー招集
-          </button>
-          <button type="button" className="sc-btn" onClick={onExportCsv}>
-            CSV書出
-          </button>
-          <button type="button" className="sc-btn primary" onClick={onAddEvent}>
-            + 公演を追加
-          </button>
-        </div>
+        <h1>運航スケジュール</h1>
+        <button
+          type="button"
+          className="ui-btn primary"
+          onClick={() => setForm({ date, event: null })}
+        >
+          <Icon name="plus" />
+          予定を追加
+        </button>
       </header>
 
       <div className="sc-body">
-        <Calendar
-          year={year}
-          monthIndex={monthIndex}
-          selectedDate={selDate}
-          todayKey={TODAY_KEY}
-          onPrev={goPrevMonth}
-          onToday={goToday}
-          onNext={goNextMonth}
-          onSelect={setSelDate}
-        />
-        <EventDrawer date={selDate} event={selEvent} onAddEvent={onAddEvent} />
+        <div className="sc-left">
+          <Calendar
+            month={month}
+            selectedDate={date}
+            todayKey={today}
+            events={byDate}
+            onPrev={() => setBrowsing(addMonths(month, -1))}
+            onToday={() => select(today)}
+            onNext={() => setBrowsing(addMonths(month, 1))}
+            onSelect={select}
+          />
+          <div className="sc-tools">
+            <label>
+              <input
+                type="checkbox"
+                checked={!store.hideSample}
+                onChange={(e) => setStore((prev) => ({ ...prev, hideSample: !e.target.checked }))}
+              />
+              見本の予定を出す
+            </label>
+            <button
+              type="button"
+              className="ui-btn"
+              onClick={exportCsv}
+              disabled={events.length === 0}
+            >
+              <Icon name="download" />
+              CSV で保存
+            </button>
+          </div>
+        </div>
+
+        <aside ref={panelRef} className="sc-drawer" aria-label={`${formatDay(date, today)}の予定`}>
+          <header className="sc-day">
+            <div className="sc-day-name">
+              <h2>{formatDay(date, today)}</h2>
+              <span>{formatDistance(date, today)}</span>
+            </div>
+            <button
+              type="button"
+              className="ui-icon-btn"
+              aria-label="前の予定"
+              disabled={!prevEvent}
+              onClick={() => prevEvent && select(prevEvent.date)}
+            >
+              <Icon name="prev" />
+            </button>
+            <button
+              type="button"
+              className="ui-icon-btn"
+              aria-label="次の予定"
+              disabled={!nextEvent}
+              onClick={() => nextEvent && select(nextEvent.date)}
+            >
+              <Icon name="next" />
+            </button>
+          </header>
+
+          {dayEvents.length > 1 && (
+            <div className="ui-seg sc-pick" role="radiogroup" aria-label="この日の予定">
+              {dayEvents.map((e) => (
+                <label key={e.id}>
+                  <input
+                    type="radio"
+                    name="day-event"
+                    checked={e.id === event?.id}
+                    onChange={() => setEventId(e.id)}
+                  />
+                  <span>
+                    {e.time} {e.title}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          {event ? (
+            <EventDetail
+              key={event.id}
+              event={event}
+              today={today}
+              readyDrones={drones.length - stats.maint}
+              checks={store.checks[event.id]}
+              crew={store.crew[event.id]}
+              onCheck={(item, done) => setCheck(event.id, item, done)}
+              onCrew={(name, status) => setCrew(event.id, name, status)}
+              onEdit={() => setForm({ date, event })}
+              onDelete={() => deleteEvent(event)}
+            />
+          ) : (
+            <div className="sc-none">
+              <p>この日の予定はありません</p>
+              <button
+                type="button"
+                className="ui-btn sc-wide"
+                onClick={() => setForm({ date, event: null })}
+              >
+                <Icon name="plus" />
+                この日に予定を追加
+              </button>
+              {nextEvent && (
+                <button
+                  type="button"
+                  className="ui-btn sc-wide"
+                  onClick={() => select(nextEvent.date)}
+                >
+                  次の予定：{formatDay(nextEvent.date, today)} {nextEvent.title}
+                </button>
+              )}
+            </div>
+          )}
+        </aside>
       </div>
+
+      <Modal
+        open={form !== null}
+        onClose={() => setForm(null)}
+        closeOnBackdrop={false}
+        label={form?.event ? '予定を直す' : '予定を追加'}
+      >
+        {form && (
+          <EventForm
+            date={form.date}
+            event={form.event}
+            onSave={saveEvent}
+            onCancel={() => setForm(null)}
+          />
+        )}
+      </Modal>
     </main>
   );
 }

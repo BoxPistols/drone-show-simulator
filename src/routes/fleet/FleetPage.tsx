@@ -1,329 +1,228 @@
-import { memo, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import { Icon } from '~/components/icons/Icon';
+import { addDays, formatDay } from '~/hooks/dates';
+import { saveFile } from '~/hooks/download';
+import { isImeKey } from '~/hooks/ime';
+import { maintenanceLog, type MaintChange } from '~/hooks/maintenance';
+import { useFleet } from '~/hooks/useFleet';
 import { useToast } from '~/hooks/useToast';
-import { fleetStats, generateFleet, STATUS_META, type Drone } from '~/lib/fleet';
-import { BatCell } from './components/BatCell';
-import { DroneDrawer, type DroneAction } from './components/DroneDrawer';
+import { useToday } from '~/hooks/useToday';
+import { useUrlState } from '~/hooks/useUrlState';
+import type { Drone } from '~/lib/fleet';
+import { DroneDrawer } from './components/DroneDrawer';
+import { DroneGrid } from './components/DroneGrid';
+import { DroneTable } from './components/DroneTable';
+import { FilterBar } from './components/FilterBar';
+import {
+  filterDrones,
+  readFleetView,
+  sortDrones,
+  writeFleetView,
+  type Sort,
+  type ViewMode,
+} from './fleetView';
+import { STATUS_LOOK } from './status';
+
 import './fleet.css';
 
-type ViewMode = 'grid' | 'table';
+const VIEWS: readonly { value: ViewMode; label: string; icon: 'grid' | 'list' }[] = [
+  { value: 'grid', label: '格子', icon: 'grid' },
+  { value: 'table', label: '一覧', icon: 'list' },
+];
 
-/** 格子のセル。660 個あるので、絞り込みや選択で変わったセルだけ描き直す */
-const DroneCell = memo(function DroneCell({
-  d,
-  selected,
-  onSelect,
-}: {
-  d: Drone;
-  selected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <li
-      id={d.id}
-      role="option"
-      aria-selected={selected}
-      className={`dg-cell ${d.status} ${selected ? 'selected' : ''}`}
-      onClick={() => onSelect(d.id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect(d.id);
-        }
-      }}
-      tabIndex={0}
-      title={`${d.id} ・ ${STATUS_META[d.status].jp} ・ ${String(d.bat)}%`}
-    >
-      <span className={`dg-status st-${d.status}`} aria-hidden="true" />
-      <span className="dg-id">{d.id.replace('AS-', '')}</span>
-      <span className="dg-bat">{d.bat}%</span>
-    </li>
+/** 書き出す記録の中身 */
+function recordText(d: Drone, change: MaintChange | undefined, today: string): string {
+  const log = maintenanceLog(d, change, today).map(
+    (e) => `  ${addDays(today, -e.daysAgo)}  ${e.text}`
   );
-});
-type Filter = 'all' | 'active' | 'charging' | 'standby' | 'maint' | 'low';
+  return [
+    `${d.id}（${formatDay(today, today)} 時点、見本のデータ）`,
+    `状態: ${STATUS_LOOK[d.status].label}`,
+    `型式: ${d.model}`,
+    `ファームウェア: ${d.firmware}`,
+    `電池: ${String(d.bat)}%`,
+    `測位: ${d.gpsLock ? 'できている' : 'できていない'}`,
+    `電波の強さ: ${String(d.rssi)} dBm`,
+    `温度: ${d.temp} °C`,
+    `飛行: ${String(d.flights)} 回 / ${d.hours} 時間`,
+    '整備の記録:',
+    ...log,
+    '',
+  ].join('\n');
+}
 
 export function FleetPage() {
-  const drones = useMemo(() => generateFleet(), []);
-  const stats = useMemo(() => fleetStats(drones), [drones]);
-  const [view, setView] = useState<ViewMode>('grid');
-  const [filter, setFilter] = useState<Filter>('all');
-  const [q, setQ] = useState('');
-  const [selId, setSelId] = useState<string | null>(null);
-
-  const filtered = useMemo(() => {
-    return drones.filter((d) => {
-      if (filter === 'low' && d.bat >= 25) return false;
-      if (filter !== 'all' && filter !== 'low' && d.status !== filter) return false;
-      if (q && !d.id.toLowerCase().includes(q.toLowerCase())) return false;
-      return true;
-    });
-  }, [drones, filter, q]);
-
-  const selected = selId ? (drones.find((d) => d.id === selId) ?? null) : null;
+  const today = useToday();
   const { show: showToast } = useToast();
+  const { drones, stats, changes, setMaintenance } = useFleet(today);
 
-  const onDroneAction = (kind: DroneAction, drone: Drone) => {
-    switch (kind) {
-      case 'test':
-        showToast(`${drone.id}: テスト起動シーケンス開始 (mock)`);
-        break;
-      case 'recalibrate':
-        showToast(`${drone.id}: IMU / GPS 再校正中… (mock)`);
-        break;
-      case 'exportLog': {
-        const rows = [
-          `# ${drone.id} flight log (mock)`,
-          `model=${drone.model}`,
-          `firmware=${drone.firmware}`,
-          `battery=${String(drone.bat)}%`,
-          `rssi=${String(drone.rssi)}dBm`,
-          `temp=${drone.temp}°C`,
-          `flights=${String(drone.flights)}`,
-          `hours=${drone.hours}h`,
-        ].join('\n');
-        const blob = new Blob([rows], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${drone.id}.log`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showToast(`${drone.id}: ログを書出しました`);
-        break;
-      }
-      case 'maint':
-        showToast(`${drone.id}: 整備ステータスに切替えました (mock)`);
-        break;
+  const [{ view, filter, q, id }, patch] = useUrlState(readFleetView, writeFleetView);
+  const [sort, setSort] = useState<Sort>({ key: 'id', desc: false });
+  const shown = useMemo(() => {
+    const list = filterDrones(drones, filter, q);
+    return view === 'table' ? sortDrones(list, sort) : list;
+  }, [drones, filter, q, view, sort]);
+  // URL に居ない機体の番号が書いてあれば、選んでいないのと同じに扱う
+  const selected = id ? (drones.find((d) => d.id === id) ?? null) : null;
+  const selectedId = selected?.id ?? null;
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const select = useCallback((next: string) => patch({ id: next }), [patch]);
+
+  /** 格子や一覧の中で、タブで止まる 1 か所へフォーカスを移す */
+  const focusList = useCallback(
+    () =>
+      listRef.current
+        ?.querySelector<HTMLElement>('[data-row][tabindex="0"], [role="option"][tabindex="0"]')
+        ?.focus(),
+    []
+  );
+
+  const close = useCallback(() => {
+    patch({ id: null });
+    focusList();
+  }, [patch, focusList]);
+
+  // 選んだ機体が画面の外（携帯では詳細の下）に隠れていたら、見える所まで送る
+  useEffect(() => {
+    if (!selectedId) return;
+    listRef.current
+      ?.querySelector('[aria-selected="true"], tr.selected')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId, view]);
+
+  // Esc で詳細を閉じる。何も無い所を押した後はフォーカスがページの外にあるので、window で受ける
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || isImeKey(e)) return;
+      // 検索欄の Esc は、文字を消すブラウザーの動きに任せる
+      if (e.target === searchRef.current && q) return;
+      e.preventDefault();
+      close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedId, q, close]);
+
+  const onSearchKeyDown = (e: KeyboardEvent) => {
+    if (isImeKey(e.nativeEvent)) return;
+    if (e.key === 'Enter' && q && shown[0]) {
+      e.preventDefault();
+      patch({ id: shown[0].id });
+    } else if (e.key === 'ArrowDown' && shown.length > 0) {
+      e.preventDefault();
+      focusList();
     }
   };
 
-  const filterChips: { key: Filter; label: React.ReactNode }[] = [
-    { key: 'all', label: '全て' },
-    {
-      key: 'active',
-      label: (
-        <>
-          <span
-            className="chip-dot"
-            style={{ background: 'var(--ok)', width: 6, height: 6, borderRadius: '50%' }}
-            aria-hidden="true"
-          />{' '}
-          稼働中{' '}
-          <span style={{ color: 'var(--text-3)', fontFamily: 'var(--mono)' }}>{stats.active}</span>
-        </>
-      ),
-    },
-    {
-      key: 'charging',
-      label: (
-        <>
-          <span
-            className="chip-dot"
-            style={{ background: 'var(--warn)', width: 6, height: 6, borderRadius: '50%' }}
-            aria-hidden="true"
-          />{' '}
-          充電中{' '}
-          <span style={{ color: 'var(--text-3)', fontFamily: 'var(--mono)' }}>
-            {stats.charging}
-          </span>
-        </>
-      ),
-    },
-    {
-      key: 'standby',
-      label: (
-        <>
-          <span
-            className="chip-dot"
-            style={{ background: 'var(--text-3)', width: 6, height: 6, borderRadius: '50%' }}
-            aria-hidden="true"
-          />{' '}
-          待機{' '}
-          <span style={{ color: 'var(--text-3)', fontFamily: 'var(--mono)' }}>{stats.standby}</span>
-        </>
-      ),
-    },
-    {
-      key: 'maint',
-      label: (
-        <>
-          <span
-            className="chip-dot"
-            style={{ background: 'var(--err)', width: 6, height: 6, borderRadius: '50%' }}
-            aria-hidden="true"
-          />{' '}
-          整備{' '}
-          <span style={{ color: 'var(--text-3)', fontFamily: 'var(--mono)' }}>{stats.maint}</span>
-        </>
-      ),
-    },
-    {
-      key: 'low',
-      label: (
-        <>
-          ⚠ 低電量{' '}
-          <span style={{ color: 'var(--text-3)', fontFamily: 'var(--mono)' }}>{stats.lowBat}</span>
-        </>
-      ),
-    },
-  ];
+  const step = (dir: 1 | -1) => {
+    if (shown.length === 0) return;
+    const at = shown.findIndex((d) => d.id === selectedId);
+    const next =
+      at < 0 ? (dir === 1 ? 0 : shown.length - 1) : (at + dir + shown.length) % shown.length;
+    patch({ id: shown[next]!.id });
+  };
+
+  const toggleMaint = (d: Drone) => {
+    const status = d.status === 'maint' ? 'standby' : 'maint';
+    setMaintenance(d.id, status);
+    showToast(
+      status === 'maint' ? `${d.id} を整備に入れました` : `${d.id} の整備を終え、待機に戻しました`
+    );
+  };
 
   return (
-    <main className="fleet-main" aria-label="機体管理">
+    <main className={selected ? 'fleet-main has-drawer' : 'fleet-main'} aria-label="機体管理">
       <header className="fleet-header">
-        <div className="fh-title">
-          <h1 className="jp" style={{ margin: 0 }}>
-            機体管理
-          </h1>
-          <div className="en">Fleet Operations</div>
-        </div>
-        <dl className="fh-kpis">
-          <div className="kpi">
-            <dt className="kpi-label">Total</dt>
-            <dd className="kpi-value">
-              {drones.length}
-              <span className="tot">機</span>
-            </dd>
-          </div>
-          <div className="kpi">
-            <dt className="kpi-label">Ready</dt>
-            <dd className="kpi-value ok">{stats.active}</dd>
-          </div>
-          <div className="kpi">
-            <dt className="kpi-label">Charging</dt>
-            <dd className="kpi-value warn">{stats.charging}</dd>
-          </div>
-          <div className="kpi">
-            <dt className="kpi-label">Maint</dt>
-            <dd className="kpi-value err">{stats.maint}</dd>
-          </div>
-          <div className="kpi">
-            <dt className="kpi-label">Low Bat</dt>
-            <dd className="kpi-value warn">{stats.lowBat}</dd>
-          </div>
-        </dl>
-      </header>
-
-      <div className="fleet-toolbar" role="toolbar" aria-label="機体一覧の絞り込み">
-        <div className="tb-seg" role="radiogroup" aria-label="表示モード">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={view === 'grid'}
-            className={view === 'grid' ? 'on' : ''}
-            onClick={() => setView('grid')}
-          >
-            格子
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={view === 'table'}
-            className={view === 'table' ? 'on' : ''}
-            onClick={() => setView('table')}
-          >
-            一覧
-          </button>
-        </div>
-        <div className="tb-search">
+        <h1>機体管理</h1>
+        <span className="fl-sample">見本のデータ</span>
+        <div className="fl-search">
+          <Icon name="search" size={18} />
           <input
+            ref={searchRef}
             type="search"
-            placeholder="AS-042 で検索…"
+            className="ui-input"
+            placeholder="機体番号で探す（例 042）"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
-            aria-label="機体 ID で検索"
+            onChange={(e) => patch({ q: e.target.value })}
+            onKeyDown={onSearchKeyDown}
+            aria-label="機体番号で探す"
+            autoComplete="off"
+            enterKeyHint="search"
           />
         </div>
-        {filterChips.map(({ key, label }) => (
-          <button
-            type="button"
-            key={key}
-            className={'tb-filter' + (filter === key ? ' on' : '')}
-            onClick={() => setFilter(key)}
-            aria-pressed={filter === key}
-          >
-            {label}
-          </button>
-        ))}
-        <div className="tb-count" role="status">
-          {filtered.length} / {drones.length} 機
+        <div className="ui-seg" role="radiogroup" aria-label="並べ方">
+          {VIEWS.map((v) => (
+            <label key={v.value}>
+              <input
+                type="radio"
+                name="fleet-view"
+                checked={view === v.value}
+                onChange={() => patch({ view: v.value })}
+              />
+              <Icon name={v.icon} size={18} />
+              {v.label}
+            </label>
+          ))}
+        </div>
+      </header>
+
+      <div className="fleet-toolbar">
+        <FilterBar
+          filter={filter}
+          total={drones.length}
+          stats={stats}
+          onChange={(next) => patch({ filter: next })}
+        />
+        <div className="fl-count" role="status">
+          {shown.length} / {drones.length} 機
         </div>
       </div>
 
       <div className="fleet-body">
-        <div className="fleet-list">
-          {view === 'grid' ? (
-            <ul
-              className="drone-grid"
-              role="listbox"
-              tabIndex={-1}
-              aria-label="機体一覧 (格子表示)"
-              aria-activedescendant={selId ?? undefined}
-            >
-              {filtered.map((d) => (
-                <DroneCell key={d.id} d={d} selected={selId === d.id} onSelect={setSelId} />
-              ))}
-            </ul>
+        <div className="fleet-list" ref={listRef}>
+          {shown.length === 0 ? (
+            <div className="fl-empty">
+              <p>条件に合う機体がありません</p>
+              <button
+                type="button"
+                className="ui-btn"
+                onClick={() => {
+                  patch({ filter: 'all', q: '' });
+                  searchRef.current?.focus();
+                }}
+              >
+                条件を消す
+              </button>
+            </div>
+          ) : view === 'grid' ? (
+            <DroneGrid drones={shown} selectedId={selectedId} onSelect={select} />
           ) : (
-            <table className="dt">
-              <thead>
-                <tr>
-                  <th scope="col">ID / 機体</th>
-                  <th scope="col">状態</th>
-                  <th scope="col">Battery</th>
-                  <th scope="col">GPS</th>
-                  <th scope="col">RSSI</th>
-                  <th scope="col">Model</th>
-                  <th scope="col">Firmware</th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
-                    飛行
-                  </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
-                    時間
-                  </th>
-                  <th scope="col" style={{ textAlign: 'right' }}>
-                    最終整備
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((d) => {
-                  const m = STATUS_META[d.status];
-                  return (
-                    <tr
-                      key={d.id}
-                      className={selId === d.id ? 'selected' : ''}
-                      onClick={() => setSelId(d.id)}
-                    >
-                      <td className="mono">{d.id}</td>
-                      <td>
-                        <span className={`chip ${m.chip}`}>
-                          <span className="chip-dot" aria-hidden="true" />
-                          {m.jp}
-                        </span>
-                      </td>
-                      <td>
-                        <BatCell v={d.bat} />
-                      </td>
-                      <td style={{ color: d.gpsLock ? 'var(--ok)' : 'var(--err)' }}>
-                        {d.gpsLock ? '✓ Lock' : '— no fix'}
-                      </td>
-                      <td className="mono">{d.rssi}</td>
-                      <td>{d.model}</td>
-                      <td className="mono">{d.firmware}</td>
-                      <td className="num">{d.flights}</td>
-                      <td className="num">{d.hours}h</td>
-                      <td className="num" style={{ color: 'var(--text-2)' }}>
-                        {d.lastMaint === 0 ? '本日' : `${String(d.lastMaint)}d`}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <DroneTable
+              drones={shown}
+              selectedId={selectedId}
+              sort={sort}
+              onSort={setSort}
+              onSelect={select}
+            />
           )}
         </div>
         {selected && (
-          <DroneDrawer drone={selected} onClose={() => setSelId(null)} onAction={onDroneAction} />
+          <DroneDrawer
+            drone={selected}
+            today={today}
+            change={changes[selected.id]}
+            onClose={close}
+            onStep={step}
+            onToggleMaint={() => toggleMaint(selected)}
+            onExport={() => {
+              saveFile(`${selected.id}.txt`, recordText(selected, changes[selected.id], today));
+              showToast(`${selected.id} の記録を保存しました`);
+            }}
+          />
         )}
       </div>
     </main>

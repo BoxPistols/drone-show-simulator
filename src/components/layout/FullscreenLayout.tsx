@@ -1,11 +1,14 @@
 import { Outlet } from 'react-router-dom';
+import { usePageTitle } from '~/hooks/usePageTitle';
+import { useDarkStage } from '~/hooks/useTheme';
 
 /**
- * Bare-bones layout for the immersive Show page. The page itself paints
- * its own chrome (top brand, programme bar, transport) on top of the
- * Three.js canvas, so this layout deliberately renders no shell.
+ * 観賞ページの枠。上のメニューや再生欄はページが舞台の上に自分で重ねるので、ここでは何も出さない。
+ * 夜景の舞台なので、明暗の選択に関わらず暗い表示にする。
  */
 export function FullscreenLayout() {
+  usePageTitle();
+  useDarkStage();
   return (
     <>
       <a href="#main" className="skip-link">

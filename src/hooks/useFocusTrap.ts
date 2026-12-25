@@ -9,6 +9,18 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+const isRadio = (el: Element): el is HTMLInputElement =>
+  el instanceof HTMLInputElement && el.type === 'radio';
+
+/** タブで止まる物を順に集める。ラジオボタンは、同じ組で選んでいる 1 つにしか止まらない */
+function tabStops(container: HTMLElement): HTMLElement[] {
+  const list = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) => !el.hasAttribute('aria-hidden')
+  );
+  const chosen = new Set(list.filter(isRadio).flatMap((el) => (el.checked ? el.name : [])));
+  return list.filter((el) => !isRadio(el) || el.checked || !chosen.has(el.name));
+}
+
 /**
  * Trap Tab focus inside `container` while `enabled` is true.
  * On enable, focuses the first focusable element. On disable, restores focus
@@ -27,17 +39,11 @@ export function useFocusTrap(
     if (!container) return;
 
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    const focusables = () =>
-      Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-        (el) => !el.hasAttribute('aria-hidden')
-      );
-
-    const initial = focusables()[0];
-    initial?.focus();
+    tabStops(container)[0]?.focus();
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
-      const list = focusables();
+      const list = tabStops(container);
       if (list.length === 0) return;
       const first = list[0]!;
       const last = list[list.length - 1]!;

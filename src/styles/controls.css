@@ -1,0 +1,300 @@
+/**
+ * 画面で共通に使う部品。名前は ui- で始める（ページごとの CSS と重ならないように）。
+ * 色は tokens.css の変数だけを使う。
+ */
+
+.ui-icon {
+  flex: none;
+}
+
+/* ==== ボタン ==== */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-md);
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ui-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.ui-btn.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.ui-btn:disabled {
+  opacity: 0.5;
+}
+/* 触って操作する端末では、押した後も :hover が残って選択と紛らわしいので付けない（以下の部品も同じ） */
+@media (hover: hover) {
+  .ui-btn:hover {
+    background: var(--surface-2);
+  }
+  .ui-btn.primary:hover {
+    background: color-mix(in oklab, var(--accent) 88%, var(--text));
+  }
+  .ui-btn.danger:hover {
+    background: var(--danger-soft);
+  }
+}
+
+/* 絵だけのボタン。押せる範囲は 44px、名前は aria-label で付ける */
+.ui-icon-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 8px;
+  color: var(--text-2);
+}
+@media (hover: hover) {
+  .ui-icon-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+
+/* ==== 2〜3 個から 1 つ選ぶ並び ==== */
+.ui-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.ui-seg > button,
+.ui-seg > label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .ui-seg > button:hover,
+  .ui-seg > label:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+.ui-seg > button[aria-checked='true'],
+.ui-seg > label:has(input:checked) {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+/* ラジオボタンそのものは見せず、枠の文字に重ねる（フォーカスは枠へ出す） */
+.ui-seg > label {
+  position: relative;
+}
+.ui-seg > label > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ui-seg > label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ==== 状態の札（形のある絵と文字を必ず一緒に出す） ==== */
+.ui-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.ui-tag.accent {
+  background: var(--accent-soft);
+}
+.ui-tag.ok {
+  background: var(--ok-soft);
+}
+.ui-tag.warn {
+  background: var(--warn-soft);
+}
+.ui-tag.danger {
+  background: var(--danger-soft);
+}
+.ui-tag.violet {
+  background: var(--violet-soft);
+}
+.ui-tag.accent .ui-icon {
+  color: var(--accent);
+}
+.ui-tag.ok .ui-icon {
+  color: var(--ok);
+}
+.ui-tag.warn .ui-icon {
+  color: var(--warn);
+}
+.ui-tag.danger .ui-icon {
+  color: var(--danger);
+}
+.ui-tag.violet .ui-icon {
+  color: var(--violet);
+}
+
+/* ==== 入力欄 ==== */
+.ui-input {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  /* 16px 未満だと iOS の Safari が入力時に画面を拡大する */
+  font-size: 16px;
+  line-height: 1.4;
+}
+.ui-input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+.ui-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+.ui-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+/* ==== 項目名と値の行 ==== */
+.ui-rows {
+  margin: 0;
+}
+.ui-rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-md);
+}
+.ui-rows > div:last-child {
+  border-bottom: 0;
+}
+.ui-rows dt {
+  color: var(--text-2);
+}
+.ui-rows dd {
+  margin: 0;
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==== ダイアログ ==== */
+.ui-modal-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--scrim);
+}
+.ui-modal {
+  /* 中の余白。下に貼り付くボタンの欄が、端まで広がるために使う */
+  --pad: 24px;
+  width: max-content;
+  min-width: min(320px, 100%);
+  max-width: min(640px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: var(--pad);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+}
+
+/* ==== 短い知らせ ==== */
+.ui-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  z-index: 1100;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+.ui-toast.show {
+  padding: 12px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+  opacity: 1;
+}
+
+/* ==== ページを読み込めなかったとき・見つからないとき ==== */
+.ui-notice {
+  height: 100dvh;
+  width: 100%;
+  overflow: auto;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text);
+}
+.ui-notice h1 {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+}
+.ui-notice p {
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  line-height: 1.7;
+}
+.ui-notice code {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  background: transparent;
+}
+.ui-notice-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}

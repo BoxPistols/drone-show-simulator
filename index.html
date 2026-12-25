@@ -9,7 +9,9 @@
       content="ドローンの多数機管理の実験。660 機の編隊を Three.js の点群でブラウザに描画し、機体ごとの状態管理、振り付けと飛行経路の書き出し、運航スケジュールまでを 1 つのアプリで試しています。"
     />
     <meta name="theme-color" content="#02030a" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- 最初の描画より前に明暗を決める（CSP の script-src 'self' を守るため、インラインではなく別ファイル） -->
+    <script src="/theme.js"></script>
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
@@ -55,15 +57,26 @@
       href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500&family=Shippori+Mincho:wght@500&display=swap"
     />
 
-    <!-- JS が届く前に出す最小の画面。React がマウントすると置き換わる -->
+    <!-- JS が届く前に出す最小の画面。React がマウントすると置き換わる。色は styles/tokens.css の --bg と --accent と同じ値 -->
     <style>
       html {
+        color-scheme: light;
+        background: #f3f4f6;
+        color: #252729;
+        --boot: #0b6a87;
+      }
+      html[data-theme='dark'] {
+        color-scheme: dark;
+        background: #1f2122;
+        color: #e9ebee;
+        --boot: #72d1e7;
+      }
+      /* 観賞ページは夜景なので、明暗の選択に関わらず暗い */
+      html[data-stage] {
         background: #02030a;
       }
       body {
         margin: 0;
-        background: #02030a;
-        color: #f4f6fb;
       }
       .boot {
         position: fixed;
@@ -72,11 +85,10 @@
         place-items: center;
       }
       .boot-dot {
-        width: 10px;
-        height: 10px;
+        width: 12px;
+        height: 12px;
         border-radius: 50%;
-        background: #31a9c7;
-        box-shadow: 0 0 18px #31a9c7;
+        background: var(--boot);
         animation: boot 1.2s ease-in-out infinite;
       }
       @keyframes boot {
@@ -102,7 +114,10 @@
         place-items: center;
         padding: 24px;
         text-align: center;
-        font: 14px/1.7 -apple-system, 'Hiragino Sans', sans-serif;
+        font:
+          14px/1.7 -apple-system,
+          'Hiragino Sans',
+          sans-serif;
       }
     </style>
   </head>
