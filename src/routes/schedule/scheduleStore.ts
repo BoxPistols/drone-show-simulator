@@ -1,5 +1,6 @@
 /** 運航ページで利用者が変えた内容。この端末の localStorage にだけ保存する */
 import {
+  CHECKLIST,
   TYPE_META,
   type ChecklistItem,
   type CrewMember,
@@ -95,6 +96,18 @@ export function checkState(
   const due = addDays(event.date, -item.dueDays);
   const done = saved ?? (event.sample === true && due <= today);
   return { done, due, late: !done && due < today && event.date >= today };
+}
+
+/** その種類の予定に要る確認の項目と、いまの状態。期限の早い順 */
+export function checksOf(
+  event: ScheduleEvent,
+  today: string,
+  saved: Readonly<Record<string, boolean>> | undefined
+): (CheckState & { item: ChecklistItem })[] {
+  return CHECKLIST.filter((item) => item.types.includes(event.type)).map((item) => ({
+    item,
+    ...checkState(event, item, today, saved?.[item.id]),
+  }));
 }
 
 /** 担当の返事。画面で変えていなければ、はじめの返事（終わった見本の予定は全員参加） */

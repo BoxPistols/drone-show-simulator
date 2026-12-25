@@ -18,7 +18,10 @@ interface Fleet {
   setMaintenance: (id: string, status: MaintChange['status']) => void;
 }
 
-/** 機体の一覧。機体ページで変えた整備の状態を重ねる（運航ページの「飛ばせる機体」も同じ数になる） */
+/**
+ * 機体の一覧。機体ページで変えた整備の状態を重ねる。
+ * 「飛ばせる機体」は、運航・振付・書き出しのどれも stats.flyable を使う（ページごとに数え直さない）
+ */
 export function useFleet(today: string): Fleet {
   const [changes, setChanges] = usePersistedState<MaintChanges>(MAINT_KEY, {}, isMaintChanges);
   const base = useMemo(() => generateFleet(), []);

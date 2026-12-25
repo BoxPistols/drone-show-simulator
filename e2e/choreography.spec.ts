@@ -54,4 +54,37 @@ test.describe('Choreography editor', () => {
     const after = await canvas.screenshot();
     expect(before.equals(after)).toBe(false);
   });
+
+  test('「このブラウザに保存」した振付は、読み込み直しても残る', async ({ page }) => {
+    await page.goto('/choreography');
+    await page.getByRole('button', { name: '複製' }).click();
+    await page.getByRole('button', { name: 'このブラウザに保存' }).click();
+    await expect(page.getByText('保存済み')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.form-item')).toHaveCount(10);
+  });
+
+  test('1280×720 で、一覧・プレビュー・タイムライン・設定が全部見える', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/choreography');
+    for (const part of ['.form-item >> nth=8', '.ch-preview', '.tl-row', '.music-track']) {
+      await expect(page.locator(part)).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.getByRole('button', { name: '星群', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+  });
+
+  test('携帯の幅では「演目」と「設定」を切り替える。横にはみ出さない', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/choreography');
+    await expect(page.locator('.form-item')).toHaveCount(9);
+    await page.getByRole('tab', { name: '「球体」の設定' }).click();
+    await expect(page.getByRole('slider', { name: '高度' })).toBeVisible();
+    await expect(page.locator('.form-item')).toHaveCount(0);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(overflow).toBe(0);
+  });
 });

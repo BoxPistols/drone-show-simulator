@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildSampleEvents, CHECKLIST, CREW, type ScheduleEvent } from '~/data/schedule';
 import {
+  checksOf,
   checkState,
   crewStatus,
   EMPTY_STORE,
@@ -68,6 +69,21 @@ describe('当日までの確認', () => {
     expect(checkState(own, permit, today, undefined)).toMatchObject({ done: false, late: true });
     expect(checkState(own, permit, today, true)).toMatchObject({ done: true, late: false });
     expect(checkState(own, permit, '2026-05-01', undefined).late).toBe(false);
+  });
+});
+
+describe('予定に要る確認の項目', () => {
+  it('種類に合う項目だけを、保存した印を重ねて返す', () => {
+    const items = checksOf(own, today, { permit: true });
+    expect(items.map((i) => i.item.id)).toEqual(
+      CHECKLIST.filter((c) => c.types.includes('show')).map((c) => c.id)
+    );
+    expect(items.filter((i) => i.done).map((i) => i.item.id)).toEqual(['permit']);
+    expect(checksOf({ ...own, type: 'maint' }, today, undefined).map((i) => i.item.id)).toEqual([
+      'gather',
+      'record',
+      'return',
+    ]);
   });
 });
 

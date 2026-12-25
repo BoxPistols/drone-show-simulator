@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '~/components/ui/ToastProvider';
+import { MAINT_KEY } from '~/hooks/maintenance';
 import { SchedulePage } from './SchedulePage';
 import { STORE_KEY } from './scheduleStore';
 
@@ -97,6 +98,29 @@ describe('<SchedulePage> 確認と担当', () => {
       'href',
       '/fleet?filter=maint'
     );
+  });
+
+  it('日付の下に、残り日数・機体・確認の進みを 1 行で出し、印を付けると進む', () => {
+    renderPage('/schedule?date=2026-04-25');
+    const line = () => document.querySelector('.sc-ready')!;
+    expect(line()).toHaveTextContent('あと6日機体 650 / 660確認 5 / 8');
+    fireEvent.click(panel().getByRole('checkbox', { name: /音と光/ }));
+    expect(line()).toHaveTextContent('確認 6 / 8');
+    // 整備の予定には使う機体が無い。終わった予定と、予定の無い日には、日数だけを出す
+    fireEvent.click(day('2026-04-28'));
+    expect(line()).toHaveTextContent(/^あと9日確認 0 \/ 3$/);
+    fireEvent.click(day('2026-04-12'));
+    expect(line()).toHaveTextContent(/^7日前$/);
+    fireEvent.click(day('2026-04-20'));
+    expect(line()).toHaveTextContent(/^明日$/);
+  });
+
+  it('機体ページで整備に入れた機体は、飛ばせる数から引く', () => {
+    const changes = { 'AS-001': { status: 'maint', date: '2026-04-18' } };
+    window.localStorage.setItem(MAINT_KEY, JSON.stringify(changes));
+    renderPage('/schedule?date=2026-04-25');
+    expect(document.querySelector('.sc-ready')).toHaveTextContent('機体 649 / 660');
+    expect(panel().getByText(/飛ばせるのは 649機/)).toBeInTheDocument();
   });
 
   it('招集の文面を実際にコピーする', async () => {

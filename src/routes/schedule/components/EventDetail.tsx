@@ -12,8 +12,8 @@ const TONE = { show: 'accent', rehearsal: 'violet', maint: '' } as const;
 interface Props {
   event: ScheduleEvent;
   today: string;
-  /** 整備中を除いた、飛ばせる機体の数（機体ページと同じ） */
-  readyDrones: number;
+  /** 飛ばせる機体の数（整備中を除く） */
+  flyable: number;
   checks: Readonly<Record<string, boolean>> | undefined;
   crew: Readonly<Record<string, CrewStatus>> | undefined;
   onCheck: (itemId: string, done: boolean) => void;
@@ -26,7 +26,7 @@ interface Props {
 export function EventDetail({
   event,
   today,
-  readyDrones,
+  flyable,
   checks,
   crew,
   onCheck,
@@ -37,7 +37,7 @@ export function EventDetail({
   const [confirming, setConfirming] = useState(false);
   const meta = TYPE_META[event.type];
   const upcoming = event.date >= today;
-  const short = Math.max(0, (event.drones ?? 0) - readyDrones);
+  const short = Math.max(0, (event.drones ?? 0) - flyable);
 
   return (
     <article className="sc-event" aria-labelledby="sc-event-title">
@@ -67,7 +67,7 @@ export function EventDetail({
           <li>
             <Icon name="drone" size={18} />
             {event.drones}機を使う
-            {upcoming && <span className="sub">飛ばせるのは {readyDrones}機</span>}
+            {upcoming && <span className="sub">飛ばせるのは {flyable}機</span>}
           </li>
         )}
         {event.audience !== undefined && (

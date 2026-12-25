@@ -3,9 +3,9 @@
 ドローンの多数機管理の実験です。660 機の編隊をブラウザで描画し、機体ごとの状態管理、振り付け、運航スケジュールまでを 1 つのアプリで試しています。作者のドローン関連プロジェクトで、多数の機体をまとめて扱う画面と仕組みを検証する場として作っています。
 
 - **観賞** (`/`): 660 機 × 9 演目の編隊を Three.js の点群で描画。観客・機体目線・360° の視点
-- **機体管理** (`/fleet`): 660 機の一覧（状態・電池・ファームウェア・本日の配置）と機体ごとの詳細。データは乱数の種を固定した模擬データ
+- **機体管理** (`/fleet`): 660 機の格子と一覧。状態と機体番号で絞り込み、機体ごとの詳細（電池・測位・9 演目での位置・整備の記録）を見る。データは乱数の種を固定した見本
 - **振付** (`/choreography`): 演目の編集と、機体ごとの飛行経路 JSON の書き出し
-- **運航スケジュール** (`/schedule`): 公演・予行・整備の月カレンダーと飛行前チェックリスト（模擬データ）
+- **運航スケジュール** (`/schedule`): 公演・リハーサル・整備の月カレンダー。予定の追加、当日までの確認、担当の返事、`.ics` と CSV への書き出し。見本の予定は開いた日に合わせて作る
 
 **デモ: https://drone-show-astra-flock.vercel.app/**
 
@@ -58,9 +58,23 @@ pnpm dev       # http://localhost:8080
 - **JSON round-trip**: 演目書出 / 読込 / 名前付きプリセット (localStorage)
 - **機体書出**: 実機連携用 flightpath JSON (schema `astra-flock-flightpath/1`)
 
-### 運用 (`/fleet`, `/schedule`)
-- Fleet: 660 機 roster + 詳細 drawer + 4 アクション (test/recalibrate/log/maint), grid/table 切替。drawer の「この機体の視点で見る」で観賞ページをその機体の目線で開く（機体 ID と点群の番号の対応は `src/lib/droneId.ts` に一本化）
-- Schedule: 月カレンダー + イベント drawer + pre-flight state サマリ + checklist
+### 機体管理 (`/fleet`)
+- 状態ごとの機体数（押すと絞り込み。格子の印の凡例も兼ねる）と、機体番号の検索（全角でも可）
+- 格子と一覧の切り替え。一覧は見出しを押すと並べ替わる
+- キーボード: タブで止まるのは 1 か所だけで、中は矢印・`PageUp` `PageDown`・`Home` `End` で動く。`Enter` で詳細を開き、開いたまま矢印で動くと次の機体に差し替わる。`Esc` で閉じる
+- 詳細: 電池・測位・電波・温度、9 演目それぞれでの位置と高さ、整備の記録。「整備に入れる / 終える」は localStorage に残り、運航ページの「飛ばせる機体」の数にも効く。「記録を保存」でテキストに書き出す
+- 「この機体の視点で見る」で観賞ページをその機体の目線で開く（機体 ID と点群の番号の対応は `src/lib/droneId.ts` に一本化）
+- 表示の状態は URL に残る（`?view=table&filter=maint&q=04&id=AS-042`）
+
+### 運航スケジュール (`/schedule`)
+- 月カレンダー（矢印で日を、`PageUp` `PageDown` で月を動く）と、選んだ日の予定。同じ日に何件でも入る
+- 予定の追加・編集・削除、当日までの確認の印、担当の返事は localStorage に残る。見本の予定は隠せる
+- 端末のカレンダーに入れる `.ics`、一覧の CSV（Excel で開ける BOM 付き）、招集の文面のコピー
+- 使う機体の数を機体管理の整備中の数と突き合わせ、足りなければ知らせる
+
+### 明暗の切り替え
+- 上のメニューの右端で「端末に合わせる / 明るい / 暗い」を選ぶ（初期値は端末の設定）。観賞ページは夜の舞台なので常に暗い
+- 色は `src/styles/tokens.css` の変数にまとめ、`<html data-theme>` で切り替える。CSP でインラインスクリプトを使えないので、`public/theme.js` を `<head>` で読み、最初の描画より前に決める
 
 ---
 
@@ -87,14 +101,14 @@ src/
 ├── routes/
 │   ├── show/             ─ Three.js scene を React でラップ
 │   ├── choreography/     ─ store + components + audio sync
-│   ├── fleet/            ─ roster + grid/table + drawer
-│   ├── schedule/         ─ Calendar + EventDrawer
+│   ├── fleet/            ─ 格子 / 一覧 / 絞り込み / 機体の詳細
+│   ├── schedule/         ─ Calendar + EventDetail + EventForm
 │   └── NotFoundPage.tsx  ─ 404 (React Router catch-all)
 ├── components/           ─ 共通 UI primitives + icons
-├── hooks/                ─ useDirty, useKeyboard 等
+├── hooks/                ─ 明暗・URL・日付・保存など、ページをまたいで使うもの
 ├── lib/                  ─ formations / showSchema / shapes (純粋関数)
 ├── data/                 ─ fleet / schedule の typed data
-├── styles/               ─ tokens.css + chrome.css + global.css + reset.css
+├── styles/               ─ tokens.css（色と大きさ・明暗）+ chrome.css（上のメニュー）+ controls.css（ボタンなどの部品）+ global.css + reset.css
 ├── types/
 └── test/                 ─ vitest setup
 ```
@@ -196,4 +210,4 @@ cd video && pnpm install && pnpm render
 
 All rights reserved. ポートフォリオとして閲覧用に公開しています。GitHub 上での閲覧はできますが、コードの使用・複製・改変・再配布・転用は、事前の書面による許可がない限り禁止です。詳細は [`LICENSE`](LICENSE)。連絡先: https://asagiri-design.carrd.co/
 
-利用している外部ライブラリ（Three.js、React、React Router）とフォント（Poppins、Shippori Mincho / Google Fonts）には、それぞれのライセンスが適用されます。紹介動画（`video/`）で使う Remotion には独自のライセンスがあり、従業員 4 人以上の会社で使う場合は有償のライセンスが必要です（[Remotion のライセンス](https://www.remotion.dev/license)）。動画に同梱した Noto Sans JP は SIL Open Font License 1.1 です。
+利用している外部ライブラリ（Three.js、React、React Router）とフォント（Shippori Mincho / Google Fonts）には、それぞれのライセンスが適用されます。紹介動画（`video/`）で使う Remotion には独自のライセンスがあり、従業員 4 人以上の会社で使う場合は有償のライセンスが必要です（[Remotion のライセンス](https://www.remotion.dev/license)）。動画に同梱した書体（Noto Sans JP、Poppins、Shippori Mincho）は SIL Open Font License 1.1 です。

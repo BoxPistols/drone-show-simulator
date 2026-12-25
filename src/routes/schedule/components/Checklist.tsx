@@ -1,6 +1,6 @@
 import { Icon } from '~/components/icons/Icon';
-import { CHECKLIST, type ScheduleEvent } from '~/data/schedule';
-import { checkState } from '../scheduleStore';
+import type { ScheduleEvent } from '~/data/schedule';
+import { checksOf } from '../scheduleStore';
 
 interface Props {
   event: ScheduleEvent;
@@ -16,10 +16,7 @@ function shortDate(key: string): string {
 
 /** 当日までの確認。印を付けた内容は予定ごとに保存する */
 export function Checklist({ event, today, saved, onChange }: Props) {
-  const items = CHECKLIST.filter((c) => c.types.includes(event.type)).map((item) => ({
-    item,
-    ...checkState(event, item, today, saved?.[item.id]),
-  }));
+  const items = checksOf(event, today, saved);
   const done = items.filter((i) => i.done).length;
   return (
     <section>

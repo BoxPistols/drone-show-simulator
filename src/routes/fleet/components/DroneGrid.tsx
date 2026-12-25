@@ -17,12 +17,14 @@ const DroneCell = memo(function DroneCell({
   tabbable: boolean;
 }) {
   const look = STATUS_LOOK[d.status];
+  const label = `${d.id} ${look.label} 電池 ${String(d.bat)}%`;
   return (
     <li
       id={d.id}
       role="option"
       aria-selected={selected}
-      aria-label={`${d.id} ${look.label} 電池 ${String(d.bat)}%`}
+      aria-label={label}
+      title={label}
       className={`dg-cell ${d.status}`}
       tabIndex={tabbable ? 0 : -1}
     >

@@ -12,6 +12,7 @@ import { useUrlState } from '~/hooks/useUrlState';
 import { Calendar } from './components/Calendar';
 import { EventDetail } from './components/EventDetail';
 import { EventForm } from './components/EventForm';
+import { Readiness } from './components/Readiness';
 import { toCsv } from './exports';
 import { addMonths, monthOf } from './month';
 import {
@@ -42,7 +43,7 @@ function writeUrl({ date }: UrlState): URLSearchParams {
 export function SchedulePage() {
   const today = useToday();
   const { show: showToast } = useToast();
-  const { drones, stats } = useFleet(today);
+  const { flyable } = useFleet(today).stats;
   const [store, setStore] = usePersistedState<ScheduleStore>(
     STORE_KEY,
     EMPTY_STORE,
@@ -170,7 +171,17 @@ export function SchedulePage() {
           <header className="sc-day">
             <div className="sc-day-name">
               <h2>{formatDay(date, today)}</h2>
-              <span>{formatDistance(date, today)}</span>
+              <p className="sc-ready">
+                <span>{formatDistance(date, today)}</span>
+                {event && event.date >= today && (
+                  <Readiness
+                    event={event}
+                    today={today}
+                    flyable={flyable}
+                    checks={store.checks[event.id]}
+                  />
+                )}
+              </p>
             </div>
             <button
               type="button"
@@ -215,7 +226,7 @@ export function SchedulePage() {
               key={event.id}
               event={event}
               today={today}
-              readyDrones={drones.length - stats.maint}
+              flyable={flyable}
               checks={store.checks[event.id]}
               crew={store.crew[event.id]}
               onCheck={(item, done) => setCheck(event.id, item, done)}

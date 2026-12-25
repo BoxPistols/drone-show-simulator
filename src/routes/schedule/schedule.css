@@ -253,9 +253,29 @@
   align-items: baseline;
   column-gap: 10px;
 }
-.sc-day-name > span {
+/* 残り日数と、出発準備のまとめ。日付の隣に入らなければ、まとめて次の行へ送る */
+.sc-ready {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
   color: var(--text-2);
   font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.sc-ready > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sc-ready > .ok .ui-icon {
+  color: var(--ok);
+}
+.sc-ready > .warn {
+  color: var(--text);
+}
+.sc-ready > .warn .ui-icon {
+  color: var(--warn);
 }
 .sc-day .ui-icon-btn:disabled {
   opacity: 0.35;
