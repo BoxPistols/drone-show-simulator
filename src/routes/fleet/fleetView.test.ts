@@ -8,8 +8,18 @@ import {
   sortDrones,
   writeFleetView,
 } from './fleetView';
+import { STATUS_LOOK } from './status';
 
 const fleet = generateFleet();
+
+describe('STATUS_LOOK', () => {
+  it('4 つの状態すべてに、名前と、互いに違う形の印がある', () => {
+    expect(Object.keys(STATUS_LOOK)).toEqual(['active', 'charging', 'standby', 'maint']);
+    const looks = Object.values(STATUS_LOOK);
+    expect(new Set(looks.map((l) => l.label)).size).toBe(4);
+    expect(new Set(looks.map((l) => l.icon)).size).toBe(4);
+  });
+});
 
 describe('filterDrones', () => {
   it('全角で打った ID でも見つかる', () => {
