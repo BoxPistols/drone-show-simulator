@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useId } from 'react';
+import { RangeInput } from '~/components/ui/RangeInput';
 
 interface SwitchProps {
   label: string;
@@ -51,15 +52,14 @@ export function Slider({ label, min, max, step, value, text, onChange }: SliderP
     <div className="set-slider">
       <label htmlFor={id}>{label}</label>
       <output htmlFor={id}>{text}</output>
-      <input
+      <RangeInput
         id={id}
-        type="range"
         min={min}
         max={max}
         step={step}
         value={value}
-        aria-valuetext={text}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
+        text={text}
+        onChange={onChange}
       />
     </div>
   );

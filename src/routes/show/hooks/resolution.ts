@@ -1,5 +1,6 @@
 /**
- * 描画解像度の自動調整。フレーム時間を窓ごとに平均し、遅ければ一段下げ、速く安定していれば一段戻す。
+ * 描画解像度の自動調整。フレーム時間を窓ごとに平均し、遅ければ下げ、速く安定していれば一段戻す。
+ * 下げる幅は、描く時間が画素の数に比例するとして、間に合う見込みの段まで（少なくとも一段）。
  * 下限まで下げても遅いままなら「軽量モードへ」の合図を出す。
  *
  * 純粋なロジックとして切り出してあり、`push()` に経過時間を渡すと取るべき動作を返す。
@@ -128,9 +129,12 @@ export function createResolutionController(
       const slowMs = Math.max(base * 1.5, MIN_SLOW_MS);
       const fastMs = Math.max(base * 1.15, MIN_FAST_MS);
 
-      if (avg > ABSOLUTE_SLOW_MS || avg > slowMs) {
+      const limitMs = Math.min(slowMs, ABSOLUTE_SLOW_MS);
+      if (avg > limitMs) {
         if (dpr > floor) {
-          dpr = round(Math.max(floor, dpr - step));
+          const enoughDpr = dpr * Math.sqrt(limitMs / avg);
+          const steps = Math.max(1, Math.ceil((dpr - enoughDpr) / step));
+          dpr = round(Math.max(floor, dpr - steps * step));
           lastChange = now;
           slowStreak = 0;
           return { type: 'dpr', dpr };

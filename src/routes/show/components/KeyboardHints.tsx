@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useId, useRef } from 'react';
 import { Icon } from '~/components/icons/Icon';
 
 interface Props {
@@ -21,7 +21,7 @@ const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['+ −', '再生の速さ'],
   ['C', '視点を切り替える'],
   ['V', '別の機体に乗る'],
-  ['[ ]', '前 / 次の番号の機体に乗る'],
+  ['[ ]', '前 / 次の番号の機体へ'],
   ['Shift ＋ 矢印', '見る向きを変える'],
   ['PageUp・PageDown', '近づく / 離れる'],
   ['Home', '演目の正面へ戻る'],
@@ -51,6 +51,7 @@ function Rows({ rows }: { rows: ReadonlyArray<readonly [string, string]> }) {
  */
 export const KeyboardHints = memo(function KeyboardHints({ open, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
     const el = ref.current;
@@ -80,7 +81,7 @@ export const KeyboardHints = memo(function KeyboardHints({ open, onClose }: Prop
     <dialog
       ref={ref}
       className="help"
-      aria-label="キーボードショートカット"
+      aria-labelledby={titleId}
       onClose={onClose}
       // 読んでいる間に、後ろの舞台のショートカット（Space で再生など）が効かないようにする
       onKeyDown={(e) => {
@@ -93,7 +94,7 @@ export const KeyboardHints = memo(function KeyboardHints({ open, onClose }: Prop
     >
       <div className="help-body">
         <div className="set-head">
-          <h2>操作の一覧</h2>
+          <h2 id={titleId}>操作の一覧</h2>
           <button
             type="button"
             className="ui-icon-btn"

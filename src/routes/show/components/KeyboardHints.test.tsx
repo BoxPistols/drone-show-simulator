@@ -5,7 +5,7 @@ import { KeyboardHints } from './KeyboardHints';
 describe('<KeyboardHints>', () => {
   it('lists stage gestures and keys, including the one that hides the controls', () => {
     render(<KeyboardHints open onClose={vi.fn()} />);
-    const dialog = screen.getByRole('dialog', { name: 'キーボードショートカット' });
+    const dialog = screen.getByRole('dialog', { name: '操作の一覧' });
     expect(dialog).toHaveTextContent('操作欄を隠す / 出す');
     expect(dialog).toHaveTextContent('ドラッグ');
     // ドラッグとホイールでできることは、キーだけでもできる

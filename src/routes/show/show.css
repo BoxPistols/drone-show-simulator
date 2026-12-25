@@ -136,11 +136,14 @@
 
 /* ==== 出たり消えたりする部品 ====
    DOM からは外さず透明にするだけなので、消えていても読み上げと Tab で使える（Tab で入ると現れる） */
+.show-page::before,
 .show-page .show-fade {
   opacity: 1;
   transition: opacity 0.15s linear;
 }
+.show-page[data-hud='idle']::before,
 .show-page[data-hud='idle'] .show-fade,
+.show-page[data-hud='off']::before,
 .show-page[data-hud='off'] .show-fade {
   opacity: 0;
   transition-duration: 0.3s;
@@ -150,6 +153,7 @@
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
+  .show-page::before,
   .show-page .show-fade {
     transition: none;
   }
@@ -157,15 +161,15 @@
 
 /* 上のメニューと下の操作欄の、文字の下に敷く暗がり。画面の端から文字の端まで濃く、そこから舞台の側へ消す。
    消えていく途中は、縁が帯に見えないよう両端をなだらかにする（途中の値は見た目） */
-.show-page .show-menu::before,
+.show-page::before,
 .show-page .show-bar::before {
   content: '';
   position: absolute;
-  z-index: -1;
   pointer-events: none;
 }
 /* 下は、海の映り込みが明るいので濃くする。文字の端の 0.72 は、後ろが真っ白でも --text-2 との対比が 5:1 になる濃さ */
 .show-page .show-bar::before {
+  z-index: -1;
   inset: calc(-1 * var(--fade)) 0 0;
   background: linear-gradient(
     to top,
@@ -179,11 +183,14 @@
   );
 }
 /* 上は、下と同じ濃さだと黄昏と夜明けの明るい空で黒い帯に見えるので、薄くして 1.5 倍の長さで消す。
-   文字は --text にするので、文字の端の 0.62 でも、後ろが真っ白のときの対比は 5:1 になる */
-.show-page .show-menu::before {
+   文字は --text にするので、文字の端の 0.62 でも、後ろが真っ白のときの対比は 5:1 になる。
+   メニューの中に置くと、すぐ下の小窓の番号とボタンまで暗くなるので、小窓（z-index 12）より奥に敷く */
+.show-page::before {
   /* 文字の端から、消え終わる所まで。メニューの下端より 16px 上から薄くし始める */
   --len: calc(var(--fade) * 1.5 + 16px);
-  inset: 0 0 calc(16px - var(--len));
+  z-index: 2;
+  inset: 0 var(--side) auto 0;
+  height: calc(var(--nav-h) + env(safe-area-inset-top, 0px) - 16px + var(--len));
   background: linear-gradient(
     rgb(var(--shade) / 0.7),
     rgb(var(--shade) / 0.62) calc(100% - var(--len)),
@@ -945,13 +952,9 @@
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
-.show-page .set-slider input {
+.show-page .set-slider .ui-range {
   grid-column: 1 / -1;
-  width: 100%;
   height: var(--tap);
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
 }
 
 /* 機体を番号で指定する */
@@ -1029,7 +1032,8 @@
 }
 .show-page .help-rows > div {
   display: grid;
-  grid-template-columns: 136px minmax(0, 1fr);
+  /* 152px は、いちばん長い「PageUp・PageDown」が 1 行に収まる幅。狭い画面では、右の説明と半分ずつにする */
+  grid-template-columns: min(152px, 47%) minmax(0, 1fr);
   gap: 12px;
   padding: 4px 0;
   line-height: 20px;

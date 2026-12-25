@@ -31,7 +31,7 @@ const FIT_TOP = 100;
 const FIT_SPARE = 1.04;
 /** 広がった群れに合わせて下がったあと、元の距離へ戻る速さ（1/秒）。約 4 秒かける（見た目） */
 const SETTLE_RATE = 0.8;
-const DIST_CAP = 760;
+const DIST_CAP = SEAT.reach;
 const LAT_MAX = 70;
 
 /** 自動の往復。左右の振れ幅（度）と、1 往復の時間（秒） */

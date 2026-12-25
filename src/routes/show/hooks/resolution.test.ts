@@ -84,21 +84,27 @@ describe('createResolutionController', () => {
 
   it('judges a very slow device by time instead of waiting for the full frame count', () => {
     const { ctrl, clock } = make();
-    // 100ms ずつなら 30 枚（3 秒）で 1 段
+    // 100ms ずつなら 30 枚（3 秒）で判定する
     expect(feed(ctrl, clock, 29, 100)).toEqual([]);
-    expect(feed(ctrl, clock, 1, 100)).toEqual([{ type: 'dpr', dpr: 1.25 }]);
+    expect(feed(ctrl, clock, 1, 100)).toEqual([{ type: 'dpr', dpr: 0.75 }]);
+  });
+
+  it('goes straight down to the resolution that should keep up, assuming the time follows the pixel count', () => {
+    // 40ms に収めるには、60ms なら 1.5 × √(40/60) = 1.22 倍以下。段の上では 1.0
+    const { ctrl, clock } = make();
+    expect(feed(ctrl, clock, 90, 60).at(0)).toEqual({ type: 'dpr', dpr: 1 });
+    // 50ms なら 1.34 倍以下なので、1 段で足りる
+    const mild = make();
+    expect(feed(mild.ctrl, mild.clock, 90, 50).at(0)).toEqual({ type: 'dpr', dpr: 1.25 });
   });
 
   it('reaches lite mode even when every frame takes longer than 250 ms (no GPU)', () => {
     const { ctrl, clock } = make();
-    const from = clock.now;
-    expect(feed(ctrl, clock, 40, 400)).toEqual([
-      { type: 'dpr', dpr: 1.25 },
-      { type: 'dpr', dpr: 1 },
-      { type: 'dpr', dpr: 0.75 },
-      { type: 'lite' },
-    ]);
-    expect(clock.now - from).toBeLessThan(20_000);
+    expect(feed(ctrl, clock, 8, 400)).toEqual([{ type: 'dpr', dpr: 0.75 }]);
+    // 見た目が変わる軽量モードは、下限の解像度でも 2 窓続けて遅いのを確かめてから
+    expect(feed(ctrl, clock, 8, 400)).toEqual([]);
+    expect(feed(ctrl, clock, 8, 400)).toEqual([{ type: 'lite' }]);
+    expect(clock.now - START).toBeLessThan(15_000);
   });
 
   it('one long hitch does not lower the resolution', () => {
