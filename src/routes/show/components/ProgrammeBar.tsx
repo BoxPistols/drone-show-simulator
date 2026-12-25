@@ -39,7 +39,7 @@ const Act = memo(function Act({ formation: f, index, state, hud, onSeek, onKeyDo
       tabIndex={state === 'current' ? 0 : -1}
       onClick={() => onSeek(index)}
       onKeyDown={onKeyDown}
-      aria-label={`演目 ${String(index + 1)}: ${f.jp}（${fmtTime(f.dur)}）`}
+      aria-label={`演目 ${String(index + 1)}: ${f.jp}（${fmtTime(f.start)} から、長さ ${fmtTime(f.dur)}）`}
       aria-current={state === 'current' ? 'true' : undefined}
     >
       <span className="act-line">
@@ -49,8 +49,10 @@ const Act = memo(function Act({ formation: f, index, state, hud, onSeek, onKeyDo
         <span className="act-name">{f.jp}</span>
         <span className="act-num">{index + 1}</span>
       </span>
-      {/* 名前を並べられない幅のとき、指しているあいだだけ出す札 */}
-      <span className="act-tip">{f.jp}</span>
+      {/* 指しているあいだと、フォーカスのあるあいだだけ出す札 */}
+      <span className="act-tip">
+        {f.jp} <span>{fmtTime(f.start)} から</span>
+      </span>
     </button>
   );
 });

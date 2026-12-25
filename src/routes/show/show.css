@@ -288,6 +288,35 @@
   line-height: 24px;
   white-space: nowrap;
 }
+/* 演目名を押すと一覧が開く。文字の行は 24px のままにし、押せる範囲だけを上と左右へ広げる
+   （上へは、機体を送る操作の下端まで。下の帯には重ねない） */
+.show-page .now-pick {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  border-radius: 4px;
+}
+.show-page .now-pick::after {
+  content: '';
+  position: absolute;
+  inset: -14px -10px 0;
+}
+.show-page .now-pick .ui-icon {
+  align-self: center;
+  margin-left: -4px;
+  color: var(--text-2);
+}
+/* 開いている間は、矢印を「閉じる」の向きにする */
+.show-page .now-pick[aria-expanded='true'] .ui-icon {
+  transform: rotate(180deg);
+}
+@media (hover: hover) {
+  .show-page .now-pick:hover .ui-icon {
+    color: var(--text);
+  }
+}
 .show-page .now-name {
   font-family: var(--mincho);
   font-size: 18px;
@@ -375,7 +404,7 @@
   color: var(--text);
   font-weight: 600;
 }
-/* 名前が入らない幅では番号だけを出し、指しているあいだ名前の札を出す */
+/* 名前が入らない幅では番号だけを出す。名前は、指しているあいだの札と、演目名を押して開く一覧で分かる */
 .show-page .act-name {
   display: none;
 }
@@ -395,6 +424,11 @@
   transform: translateX(-50%);
   visibility: hidden;
   pointer-events: none;
+}
+.show-page .act-tip > span {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 .show-page .act:first-child .act-tip {
   left: 0;
@@ -426,9 +460,12 @@
   .show-page .act-name {
     display: inline;
   }
-  .show-page .act-num,
-  .show-page .act-tip {
+  .show-page .act-num {
     display: none;
+  }
+  /* 札は、いまの演目名と時刻の行（24px）の上に出す */
+  .show-page .act-tip {
+    bottom: calc(100% + 28px);
   }
 }
 
@@ -463,13 +500,84 @@
   }
 }
 
-/* 帯なし：背の低い画面。前後のボタンで演目を移る */
+/* 帯なし：背の低い画面。演目は、前後のボタンか、演目名を押して開く一覧で選ぶ */
 .show-page[data-bar='mini'] .show-bar {
   column-gap: 12px;
 }
 .show-page[data-bar='mini'] .bar-play {
   width: 48px;
   height: 48px;
+}
+.show-page[data-bar='mini'] .now-pick::after {
+  inset: -10px;
+}
+
+/* ==== 演目の一覧 ====
+   演目名の真上、操作欄のすぐ上に開く。列の数（--cols）は hudLayout が決める */
+.show-page .act-cover {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+}
+/* 機体を送る操作（操作欄の上に重なる）より手前に出す */
+.show-page .show-bar:has(.act-list) {
+  z-index: 22;
+}
+.show-page .act-list {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: max(12px, env(safe-area-inset-left, 0px));
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  width: min(calc(var(--cols) * 152px), calc(100% - 24px));
+  max-height: calc(100dvh - var(--bar-h) - var(--nav-h) - 14px);
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+.show-page[data-bar='row'] .act-list {
+  /* 再生の並び 152 とすき間 20 のぶん右へ。中の文字の左端が、演目名の左端とそろう */
+  left: calc(max(16px, env(safe-area-inset-left, 0px)) + 155px);
+}
+.show-page .act-list > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 10px;
+  border-radius: 6px;
+  text-align: left;
+  white-space: nowrap;
+}
+.show-page .act-list b,
+.show-page .act-start {
+  color: var(--text-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.show-page .act-start {
+  margin-left: auto;
+}
+.show-page .act-list > button:focus-visible {
+  background: var(--surface-2);
+}
+@media (hover: hover) {
+  .show-page .act-list > button:hover {
+    background: var(--surface-2);
+  }
+}
+.show-page .act-list > button[aria-checked='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.show-page .act-list > button[aria-checked='true'] :is(b, .act-start) {
+  color: inherit;
 }
 
 /* ==== 機体目線の操作 ==== */

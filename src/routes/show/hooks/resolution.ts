@@ -14,6 +14,8 @@ export interface ResolutionOptions {
   step?: number;
   /** 判定に使うフレーム数 */
   windowFrames?: number;
+  /** 1 窓の長さの上限（ms）。遅い端末では、フレーム数がそろうのを待たずにここで判定する */
+  windowMs?: number;
   /** 起動直後に測らない時間（ms） */
   warmupMs?: number;
   /** 一段戻してから次に戻すまでの間隔（ms） */
@@ -56,6 +58,16 @@ const MIN_SLOW_MS = 24;
 const MIN_FAST_MS = 18;
 const REFRESH_PERCENTILE = 0.1;
 
+/** これ以上あいた間隔（ms）はフレームとして数えない。端末の休止などから戻った最初の 1 枚 */
+export const GAP_MS = 1000;
+/**
+ * 平均を取るときの、1 枚の長さの上限（ms）。シェーダーの準備などの一度きりの引っかかりで段を落とさないように丸める。
+ * 毎回これより遅い端末（GPU を使えないブラウザなど）は、丸めても「遅い」と判断できる
+ */
+export const LONGEST_FRAME_MS = 250;
+/** 時間で区切った窓にも、最低これだけのフレームを入れる */
+const MIN_WINDOW_FRAMES = 8;
+
 export function createResolutionController(
   opts: ResolutionOptions,
   startedAt: number
@@ -63,6 +75,7 @@ export function createResolutionController(
   const floor = opts.floor ?? 0.75;
   const step = opts.step ?? 0.25;
   const windowFrames = opts.windowFrames ?? 90;
+  const windowMs = opts.windowMs ?? 3000;
   const warmupMs = opts.warmupMs ?? 2500;
   const cooldown = opts.upgradeCooldownMs ?? 8000;
   const maxUpgrades = opts.maxUpgrades ?? 2;
@@ -71,6 +84,7 @@ export function createResolutionController(
   let cap = opts.cap;
   let dpr = cap;
   let acc = 0;
+  let spent = 0;
   let n = 0;
   const samples = new Float64Array(windowFrames);
   let refreshMs = Infinity;
@@ -83,6 +97,11 @@ export function createResolutionController(
   let liteSent = false;
 
   const round = (v: number) => +v.toFixed(2);
+  const restart = () => {
+    acc = 0;
+    spent = 0;
+    n = 0;
+  };
 
   return {
     get dpr() {
@@ -93,17 +112,18 @@ export function createResolutionController(
     },
     push(dtMs, now) {
       if (now - startedAt < warmupMs) return { type: 'none' };
-      if (dtMs <= 0 || dtMs > 250) return { type: 'none' }; // タブ切替などの飛びは無視
+      if (dtMs <= 0 || dtMs >= GAP_MS) return { type: 'none' };
       samples[n] = dtMs;
-      acc += dtMs;
+      acc += Math.min(dtMs, LONGEST_FRAME_MS);
+      spent += dtMs;
       n++;
-      if (n < windowFrames) return { type: 'none' };
+      const enough = n >= windowFrames || (spent >= windowMs && n >= MIN_WINDOW_FRAMES);
+      if (!enough) return { type: 'none' };
       const avg = acc / n;
       const sorted = Array.from(samples.subarray(0, n)).sort((a, b) => a - b);
       const p10 = sorted[Math.floor(n * REFRESH_PERCENTILE)]!;
       if (p10 >= 4) learnRefresh(p10);
-      acc = 0;
-      n = 0;
+      restart();
       const base = Number.isFinite(refreshMs) ? refreshMs : 1000 / 60;
       const slowMs = Math.max(base * 1.5, MIN_SLOW_MS);
       const fastMs = Math.max(base * 1.15, MIN_FAST_MS);
@@ -138,8 +158,7 @@ export function createResolutionController(
       cap = nextCap;
       // 利用者の切替は「ここからやり直し」。新しい上限から測り直す
       dpr = cap;
-      acc = 0;
-      n = 0;
+      restart();
       slowStreak = 0;
       upgradesLeft = maxUpgrades;
       lastChange = now;

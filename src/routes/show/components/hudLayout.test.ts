@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { maxPipsFor, pipLayout, type PipRect } from '../pip';
-import { BAR_MAX_RATIO, hudLayout, type HudLayoutInput, MENU_H, toastPlace } from './hudLayout';
+import {
+  BAR_MAX_RATIO,
+  type HudLayout,
+  hudLayout,
+  type HudLayoutInput,
+  MENU_H,
+  toastPlace,
+} from './hudLayout';
 
 const layout = (width: number, height: number, over: Partial<HudLayoutInput> = {}) =>
   hudLayout({ width, height, settingsOpen: false, ...over });
@@ -33,6 +40,14 @@ const SCREENS: ReadonlyArray<readonly [string, HudLayoutInput]> = [
   ['320x568', { width: 320, height: 568, settingsOpen: false }],
 ];
 
+/** 1 段のとき、演目の帯に残る幅（px）。部品の実寸は、再生 152、すき間 20 × 2、左右の余白 36 */
+function stripWidth(l: HudLayout, width: number): number {
+  // 右の操作：視点（絵だけ 44・文字つき 98・3 つ並べて 188）＋設定と全画面 96。音のボタンは 48、設定の文字は 38
+  const view = { icon: 44, cycle: 98, segment: 188 }[l.view];
+  const others = view + 96 + (l.music ? 48 : 0) + (l.settingsText ? 38 : 0);
+  return width - 36 - 40 - 152 - others;
+}
+
 describe('hudLayout', () => {
   it.each(SCREENS)('keeps the control bar within 30%% of the screen (%s)', (_, input) => {
     for (const settingsOpen of [false, true]) {
@@ -42,13 +57,20 @@ describe('hudLayout', () => {
   });
 
   it('leaves the programme strip room for nine 32px targets in one row', () => {
-    // 部品の実寸（px）。再生 152、右の操作は絵だけで 140・文字つきで 194、すき間 20 × 2、左右の余白 36
-    const others = { icon: 140, cycle: 194, segment: 300 } as const;
     for (let width = 600; width <= 1100; width += 10) {
       const l = layout(width, 900);
       if (l.bar !== 'row') continue;
-      expect(width - 36 - 40 - 152 - others[l.view]).toBeGreaterThanOrEqual(9 * 32 + 8 * 2);
+      expect(stripWidth(l, width)).toBeGreaterThanOrEqual(9 * 32 + 8 * 2);
     }
+  });
+
+  it('never squeezes the act names out of the strip to fit a wider button', () => {
+    // 演目名が並ぶのは 480px から（show.css の @container）。そこに届いた後は、広げても割り込まない
+    const named = (width: number) => stripWidth(layout(width, 900), width) >= 480;
+    const from = [...Array(200).keys()].map((i) => 700 + i * 10).find(named)!;
+    expect(from).toBeLessThanOrEqual(1024);
+    for (let width = from; width <= 1920; width += 10)
+      expect(named(width), String(width)).toBe(true);
   });
 
   it('uses one row on wide screens and at most two on phones', () => {
@@ -61,10 +83,34 @@ describe('hudLayout', () => {
 
   it('shows the three views side by side only when there is room', () => {
     expect(layout(1280, 720).view).toBe('segment');
+    expect(layout(1024, 768).view).toBe('cycle');
     expect(layout(820, 1180).view).toBe('cycle');
     expect(layout(700, 1000).view).toBe('icon');
     expect(layout(375, 667).view).toBe('cycle');
     expect(layout(360, 640).view).toBe('icon');
+  });
+
+  it('puts the music switch in the bar only where the strip keeps its room', () => {
+    expect(layout(1440, 900).music).toBe(true);
+    expect(layout(820, 1180).music).toBe(true);
+    expect(layout(720, 1000).music).toBe(false);
+    expect(layout(390, 844).music).toBe(false);
+  });
+
+  it('lists the acts in columns that fit the screen, without scrolling', () => {
+    for (const [name, input] of SCREENS) {
+      for (const settingsOpen of [false, true]) {
+        const l = hudLayout({ ...input, settingsOpen });
+        // 下からのシートを開いている間は操作欄ごと引っ込むので、一覧も開けない
+        if (settingsOpen && l.settings === 'sheet') continue;
+        // 1 つに要る幅は、番号・4 文字の名前・始まる時刻と、左右の余白で 135px（show.css の .act-list）
+        const width = input.width - l.stageInset.right - 24 - 14;
+        expect(width / l.actColumns, name).toBeGreaterThanOrEqual(135);
+        const rows = Math.ceil(9 / l.actColumns);
+        const room = input.height - l.barHeight - MENU_H - (input.safe?.top ?? 0) - 14;
+        expect(rows * 44 + 14, name).toBeLessThanOrEqual(room);
+      }
+    }
   });
 
   it('writes a word on the settings button only when the act names still fit beside it', () => {

@@ -51,7 +51,7 @@ import { parseViewParams, writeViewParams } from './viewParams';
 import './show.css';
 
 /** 舞台のループが最初の値を返してくるまでの表示 */
-const INITIAL_HUD = { time: 0, alt: 0, wind: 0, frame: 0, fps: 0, dpr: 1 };
+const INITIAL_HUD: HudInfo = { time: 0, fps: 0, dpr: 1 };
 const NO_PIPS: readonly PipView[] = [];
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
@@ -367,8 +367,11 @@ export function ShowPage() {
         return step(1);
       case 'music':
         toggleMusic();
-        // 操作欄に音の表示は無いので、何が起きたかを短く知らせる
-        return showToast(prefs.music ? '音楽を切りました' : '音楽を入れました');
+        // 操作欄に音のボタンが見えていれば、その絵が変わるので十分。無いときだけ、何が起きたかを知らせる
+        if (!layout.music || hudMode === 'off') {
+          showToast(prefs.music ? '音楽を切りました' : '音楽を入れました');
+        }
+        return;
       case 'settings':
         return openSettings(null);
       case 'fullscreen':
@@ -446,6 +449,7 @@ export function ShowPage() {
         kind={layout.bar}
         viewKind={layout.view}
         settingsText={layout.settingsText}
+        actColumns={layout.actColumns}
         formations={FORMATIONS}
         currentIndex={formationIndex}
         totalTime={TOTAL_TIME}
@@ -453,6 +457,7 @@ export function ShowPage() {
         playing={playing}
         speed={prefs.speed}
         camera={prefs.camera}
+        music={layout.music ? prefs.music : null}
         settingsOpen={settingsOpen}
         fullscreen={fullscreen}
         onPlayToggle={togglePlay}
@@ -461,6 +466,7 @@ export function ShowPage() {
         onSeek={seek}
         onCameraChange={changeCamera}
         onCameraCycle={cycleCamera}
+        onMusic={toggleMusic}
         onSettings={openSettings}
         onFullscreen={toggleFullscreen}
       />

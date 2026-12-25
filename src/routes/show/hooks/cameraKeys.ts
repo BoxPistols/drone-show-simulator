@@ -3,6 +3,7 @@
  *
  * - Shift ＋ 矢印：その向きへカメラが回る（機体目線では、その向きを見る）
  * - PageUp / PageDown：近づく / 離れる（機体目線では画角）
+ * - Home：既定の構図へ戻る
  *
  * 矢印だけを押したときは演目の移動（ページのショートカット）なので、ここでは扱わない
  */
@@ -37,7 +38,12 @@ const BUSY = [
   '[role="menu"]',
 ].join(',');
 
-/** 中身を送れる欄の中か（PageUp / PageDown は、その欄を送るために使う） */
+export interface CameraKeyHandlers extends Pick<PointerHandlers, 'onDrag' | 'onZoom'> {
+  /** 既定の構図へ戻す */
+  onHome: () => void;
+}
+
+/** 中身を送れる欄の中か（PageUp / PageDown / Home は、その欄を送るために使う） */
 function inScroller(el: Element): boolean {
   for (let p: Element | null = el; p && p !== document.body; p = p.parentElement) {
     if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) {
@@ -48,7 +54,7 @@ function inScroller(el: Element): boolean {
 }
 
 /** 聞き始める。返り値を呼ぶとやめる */
-export function listenCameraKeys(on: Pick<PointerHandlers, 'onDrag' | 'onZoom'>): () => void {
+export function listenCameraKeys(on: CameraKeyHandlers): () => void {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target instanceof Element ? e.target : document.body;
@@ -56,8 +62,9 @@ export function listenCameraKeys(on: Pick<PointerHandlers, 'onDrag' | 'onZoom'>)
     const turn = e.shiftKey ? TURNS[e.key] : undefined;
     const zoom = ZOOMS[e.key];
     if (turn) on.onDrag(...turn);
-    else if (zoom !== undefined && !inScroller(target)) on.onZoom(zoom);
-    else return;
+    else if ((zoom === undefined && e.key !== 'Home') || inScroller(target)) return;
+    else if (zoom !== undefined) on.onZoom(zoom);
+    else on.onHome();
     e.preventDefault();
     // 同じ矢印を使うページのショートカット（前後の演目へ）まで届かせない
     e.stopPropagation();

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FORMATIONS, TOTAL_TIME } from '~/lib/formations';
 import { DEFAULT_PREFS, type ShowState } from '../types';
 import { createRenderer } from './renderer';
-import { useDroneShow } from './useDroneShow';
+import { type ShowHandle, useDroneShow } from './useDroneShow';
 
 vi.mock('./renderer', () => ({ createRenderer: vi.fn() }));
 
@@ -53,9 +53,11 @@ function mount(over: Partial<ShowState> = {}) {
   };
   const root = document.createElement('div');
   document.body.appendChild(root);
-  const options = { stateRef: { current: state }, handleRef: { current: null }, ...on };
+  const handleRef: { current: ShowHandle | null } = { current: null };
+  const stageInset = { right: 340, bottom: 80 };
+  const options = { stateRef: { current: state }, handleRef, stageInset, ...on };
   const view = renderHook(() => useDroneShow(root, options));
-  return { state, on, root, view };
+  return { state, on, root, view, handleRef };
 }
 
 /** seconds 秒ぶん、描画ループを進める */
@@ -159,6 +161,70 @@ describe('いつ描くか', () => {
     mount({ playing: false, camera: 'fly' });
     run(4);
     expect(drawsIn(1)).toBeGreaterThan(50);
+  });
+});
+
+describe('画像の保存', () => {
+  /** 描くときに、舞台の中心をどれだけずらしていたか（CSS ピクセル） */
+  const shifts = () =>
+    render.mock.calls.map(([, camera]) => (camera as THREE.PerspectiveCamera).view);
+
+  it('部品をよけるずらしを外して描いたものを保存し、画面はずらした絵に戻す', () => {
+    const { root, handleRef } = mount({ playing: false });
+    run(4);
+    const canvas = root.querySelector('canvas')!;
+    /** 絵を読み出した時点の、ずれの記録 */
+    let saved: unknown[] = [];
+    const seen: (boolean | undefined)[] = [];
+    render.mockReset();
+    render.mockImplementation((_scene, camera: THREE.PerspectiveCamera) => {
+      seen.push(camera.view?.enabled);
+    });
+    canvas.toDataURL = () => {
+      saved = [...seen];
+      return 'data:image/png;base64,';
+    };
+    expect(handleRef.current!.capture()).toBe('data:image/png;base64,');
+    expect(saved).toEqual([false]);
+    expect(seen).toEqual([false, true]);
+    expect(shifts().at(-1)).toMatchObject({ offsetX: 170, offsetY: 40 });
+    render.mockReset();
+  });
+});
+
+describe('機体の無い所', () => {
+  const press = (el: Element, x: number, y: number) => {
+    const init = { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, bubbles: true };
+    el.dispatchEvent(new PointerEvent('pointerdown', init));
+    window.dispatchEvent(new PointerEvent('pointerup', init));
+  };
+  /** いまのカメラの方位（度） */
+  const azimuth = () => {
+    const { x, z } = (render.mock.lastCall![1] as THREE.PerspectiveCamera).position;
+    return (Math.atan2(x, z) * 180) / Math.PI;
+  };
+
+  it('続けて 2 回押すと、回しておいた向きから正面へ戻る', () => {
+    const { root, on } = mount({ playing: false });
+    const canvas = root.querySelector('canvas')!;
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 1024, 768);
+    run(1);
+    for (let i = 0; i < 30; i++) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true }));
+    }
+    run(3);
+    const turned = azimuth();
+    expect(Math.abs(turned)).toBeGreaterThan(60);
+    press(canvas, 5, 5);
+    run(1);
+    press(canvas, 5, 5); // 間が空いたら 1 回ずつ
+    run(4);
+    expect(azimuth()).toBeCloseTo(turned, 1);
+    press(canvas, 5, 5);
+    press(canvas, 8, 5);
+    run(8);
+    expect(Math.abs(azimuth())).toBeLessThan(20);
+    expect(on.onPickDrone).not.toHaveBeenCalled();
   });
 });
 

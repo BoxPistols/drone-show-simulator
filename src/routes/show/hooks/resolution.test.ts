@@ -82,6 +82,33 @@ describe('createResolutionController', () => {
     expect(feed(ctrl, clock, 90, 45)).toEqual([{ type: 'dpr', dpr: 1.25 }]);
   });
 
+  it('judges a very slow device by time instead of waiting for the full frame count', () => {
+    const { ctrl, clock } = make();
+    // 100ms ずつなら 30 枚（3 秒）で 1 段
+    expect(feed(ctrl, clock, 29, 100)).toEqual([]);
+    expect(feed(ctrl, clock, 1, 100)).toEqual([{ type: 'dpr', dpr: 1.25 }]);
+  });
+
+  it('reaches lite mode even when every frame takes longer than 250 ms (no GPU)', () => {
+    const { ctrl, clock } = make();
+    const from = clock.now;
+    expect(feed(ctrl, clock, 40, 400)).toEqual([
+      { type: 'dpr', dpr: 1.25 },
+      { type: 'dpr', dpr: 1 },
+      { type: 'dpr', dpr: 0.75 },
+      { type: 'lite' },
+    ]);
+    expect(clock.now - from).toBeLessThan(20_000);
+  });
+
+  it('one long hitch does not lower the resolution', () => {
+    const { ctrl, clock } = make();
+    // 初めて使うシェーダーの準備で 0.9 秒止まった窓
+    expect(feed(ctrl, clock, 1, 900)).toEqual([]);
+    expect(feed(ctrl, clock, 180, FAST)).toEqual([]);
+    expect(ctrl.dpr).toBe(1.5);
+  });
+
   it('a single fast window between slow ones resets the lite streak (hysteresis)', () => {
     const { ctrl, clock } = make();
     feed(ctrl, clock, 270, SLOW); // → 0.75

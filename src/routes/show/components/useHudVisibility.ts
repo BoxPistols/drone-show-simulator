@@ -78,10 +78,11 @@ export function useHudVisibility({ rootRef, hold }: Options): HudVisibility {
     const onFocusIn = (e: FocusEvent) => {
       const root = rootRef.current;
       if (!root || !(e.target instanceof Node) || !root.contains(e.target)) return;
-      // 文字を打つ欄と、設定などの面の中（音量をつまんだあと矢印で細かく動かす）は、
-      // マウスで選んでもキーを使うので「押しただけ」にしない
-      const inDialog = e.target instanceof Element && e.target.closest('[role="dialog"]') !== null;
-      const soft = byPointer && !inDialog && focusKind(e.target) !== 'text';
+      // 文字を打つ欄と、設定（音量をつまんだあと矢印で細かく動かす）やメニューの中は、
+      // マウスで開いてもキーを使うので「押しただけ」にしない
+      const inPanel =
+        e.target instanceof Element && e.target.closest('[role="dialog"], [role="menu"]') !== null;
+      const soft = byPointer && !inPanel && focusKind(e.target) !== 'text';
       softFocus.current = soft ? e.target : null;
       setFocusInside(!soft);
       if (!soft) dispatch('reveal');

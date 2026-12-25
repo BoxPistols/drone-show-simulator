@@ -15,7 +15,7 @@ import { createPipRenderer } from './pipRenderer';
 import { listenPointer, type PointerHandlers } from './pointerInput';
 import { dprCap, sceneQuality } from './quality';
 import { createRenderer } from './renderer';
-import { createResolutionController } from './resolution';
+import { createResolutionController, GAP_MS, LONGEST_FRAME_MS } from './resolution';
 import { createStage } from './stage';
 
 export interface ShowHandle {
@@ -50,6 +50,9 @@ interface Options {
 const MAX_STEP = 0.25;
 /** HUD を更新する間隔（ms） */
 const HUD_MS = 200;
+/** 機体の無い所を続けて 2 回押したとみなす、間の時間（ms）と、ずれ（CSS ピクセル） */
+const TWICE_MS = 400;
+const TWICE_PX = 40;
 const NO_INSET: StageInset = { right: 0, bottom: 0 };
 
 /** WebGL を使えないときと、最初の 1 枚が描けるまでの間に見える空と海 */
@@ -204,12 +207,22 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
       onDrag: (dx, dy) => rig.drag(dx, dy, mode()),
       onZoom: (ratio) => rig.zoom(ratio, mode()),
     };
-    const stopKeys = listenCameraKeys(steer);
+    const stopKeys = listenCameraKeys({ ...steer, onHome: () => rig.recenter() });
+    /** 最後に、機体の無い所を押した時刻と場所 */
+    let missed = { at: -Infinity, x: 0, y: 0 };
     const pointer = listenPointer(el, {
       ...steer,
       onTap: ({ x, y, pointerType, shiftKey }) => {
         const index = pickAt(x, y, pointerType);
-        if (index >= 0) optsRef.current.onPickDrone(index, { add: shiftKey });
+        if (index >= 0) {
+          optsRef.current.onPickDrone(index, { add: shiftKey });
+          return;
+        }
+        const at = performance.now();
+        const twice =
+          at - missed.at < TWICE_MS && Math.hypot(x - missed.x, y - missed.y) < TWICE_PX;
+        if (twice) rig.recenter();
+        missed = { at: twice ? -Infinity : at, x, y };
       },
     });
     let hoverIndex = -1;
@@ -307,7 +320,8 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
       }
       lastShowTime = state.showTime;
       lastPlaying = state.playing;
-      if (state.playing || flock.busy || recolor) {
+      const flying = state.playing || flock.busy || recolor;
+      if (flying) {
         flock.update(state.showTime, dt * pace);
         stage.sync(flock, dt);
         recolor = false;
@@ -328,6 +342,7 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
         hostId: host,
         host: [p[at]!, p[at + 1]!, p[at + 2]!],
         center: [stage.center.x, stage.center.y, stage.center.z],
+        flock: flying ? p : undefined,
         dt,
       });
       if (moved) needsRender = true;
@@ -354,7 +369,7 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
         needsRender = false;
         renderedSinceHud = true;
         labelsDirty = true;
-        if (dtMs > 0 && dtMs < 250) fps += (1000 / dtMs - fps) * 0.1;
+        if (dtMs > 0 && dtMs < GAP_MS) fps += (1000 / dtMs - fps) * 0.1;
         if (state.playing) watchLoad(dtMs, now, wanted, state, opts);
       } else {
         resolution.observe(dtMs);
@@ -372,8 +387,10 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
 
     /** 重いときは小窓を先に落とす。小窓がもう減らせないときだけ、本体の解像度を調整する */
     function watchLoad(dtMs: number, now: number, wanted: number, state: ShowState, opts: Options) {
+      if (dtMs >= GAP_MS) return;
       const pipsCanDrop = pipBudget.canDegrade(wanted);
-      if (pipBudget.push(dtMs, now, wanted)) opts.onPipLevel(pipBudget.level);
+      const ms = Math.min(dtMs, LONGEST_FRAME_MS);
+      if (pipBudget.push(ms, now, wanted)) opts.onPipLevel(pipBudget.level);
       if (pipsCanDrop) return;
       const action = resolution.push(dtMs, now);
       if (action.type === 'dpr') {
@@ -426,11 +443,17 @@ export function useDroneShow(canvasRoot: HTMLDivElement | null, options: Options
     handleRef.current = {
       capture: () => {
         try {
+          // 保存する絵に操作の部品は写らないので、舞台の中心をずらさずに描く。
           // preserveDrawingBuffer を切っているので、描いた直後の同じタスク内で読み出す
+          camera.clearViewOffset();
           render(true);
           return el.toDataURL('image/png');
         } catch {
           return null;
+        } finally {
+          // 画面を、ずらした絵に戻す。一時停止中は次の描画が来ないので、ここで描き直す
+          aimCamera();
+          render(true);
         }
       },
     };

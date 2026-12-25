@@ -33,8 +33,16 @@ const root = () => document.querySelector<HTMLElement>('.show-page')!;
 const playButton = () => screen.getByRole('button', { name: /一時停止|^再生/ });
 
 describe('<ShowPage>', () => {
-  beforeEach(() => localStorage.clear());
-  afterEach(() => vi.useRealTimers());
+  beforeEach(() => {
+    localStorage.clear();
+    // 操作がすべて操作欄に並ぶ、PC の大きさ
+    vi.stubGlobal('innerWidth', 1440);
+    vi.stubGlobal('innerHeight', 900);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('has one heading, the menu, the controls and a named stage, always in the dark theme', () => {
     renderPage();
@@ -74,6 +82,32 @@ describe('<ShowPage>', () => {
     await user.keyboard('3');
     expect(screen.getByText('経過時間').closest('p')).toHaveTextContent('円環3/9');
     expect(screen.getByText('経過時間').closest('p')).toHaveTextContent('01:20 / 06:08');
+  });
+
+  it('picks an act from the list; the list keeps the controls on screen and gives way to settings', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const opener = screen.getByRole('button', { name: /^演目を選ぶ/ });
+    await user.click(opener);
+    await user.click(screen.getByRole('menuitemradio', { name: /心臓/ }));
+    expect(stage.stateRef.current.formationIndex).toBe(7);
+    expect(opener).toHaveTextContent('心臓8/9');
+    await user.click(opener);
+    // 一覧の中でも、文字のキーは効く。設定がフォーカスを取っていくので、一覧は閉じる
+    await user.keyboard('t');
+    expect(screen.getByRole('dialog', { name: '演出設定' })).toHaveClass('open');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('switches the music from the bar without saying so twice', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const music = screen.getByRole('button', { name: /音楽/ });
+    expect(music).toHaveAttribute('aria-pressed', 'false');
+    await user.keyboard('m');
+    expect(music).toHaveAttribute('aria-pressed', 'true');
+    // ボタンの絵で分かるので、知らせは出さない
+    expect(screen.queryByText('音楽を入れました')).not.toBeInTheDocument();
   });
 
   it('opens the settings with T, shifts the stage, and closes with Escape', async () => {

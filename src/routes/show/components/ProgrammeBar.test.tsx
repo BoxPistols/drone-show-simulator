@@ -26,6 +26,13 @@ describe('<ProgrammeBar>', () => {
     acts.forEach((b, i) => expect(b).toHaveStyle({ flexGrow: String(FORMATIONS[i]!.dur) }));
   });
 
+  it('tells when each act starts, in its name and in the label that appears on hover', () => {
+    renderBar();
+    // 波紋は、球体 42 秒・単螺旋 38 秒・円環 36 秒のあと
+    const ripple = screen.getByRole('button', { name: '演目 4: 波紋（01:56 から、長さ 00:44）' });
+    expect(ripple.querySelector('.act-tip')).toHaveTextContent('波紋 01:56 から');
+  });
+
   it('marks the active act with aria-current', () => {
     renderBar({ currentIndex: 2 });
     const active = screen.getByRole('button', { name: /演目 3/ });

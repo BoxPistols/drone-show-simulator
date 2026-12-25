@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { screenValue } from '../scene/glsl';
 import { FOV_DRONE, FOV_ORBIT } from './cameraRig';
-import { pointScale } from './droneLights';
+import { pointScale, ROOT_TO_SCREEN } from './droneLights';
 
 const cameraOf = (fov: number, aspect: number) => {
   const camera = new THREE.PerspectiveCamera(fov, aspect, 0.1, 2000);
@@ -42,5 +43,25 @@ describe('pointScale', () => {
     const tall = pointScale(844, cameraOf(FOV_ORBIT, 390 / 844));
     expect(tall.pixelScale).toBeCloseTo(wide.pixelScale, 6);
     expect(tall.halo).toBeLessThan(wide.halo * 0.6);
+  });
+});
+
+describe('rootToScreen', () => {
+  it('灯の色と光の形を別々に 1/2.4 乗しても、画面の値は toScreen と 1 段（1/255）も違わない', () => {
+    // シェーダーに書いてある数を、出てくる順に読む。式の一方だけを変えるとここで分かる
+    const [bow, gain, lift, joint] = ROOT_TO_SCREEN.match(/\d+\.\d+/g)!.map(Number) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    const toScreen = (a: number) => (a < joint ? bow * a * a : gain * a - lift);
+    for (const light of [0.02, 0.15, 0.5, 1]) {
+      for (const shape of [0.0001, 0.001, 0.004, 0.01, 0.05, 0.2, 0.6]) {
+        const root = light ** (1 / 2.4) * shape ** (1 / 2.4);
+        const apart = Math.abs(toScreen(root) - screenValue(light * shape));
+        expect(apart * 255, `${light} × ${shape}`).toBeLessThan(1);
+      }
+    }
   });
 });

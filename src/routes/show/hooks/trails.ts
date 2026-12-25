@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { DRONE_COUNT } from '~/lib/formations';
-import { TO_SCREEN } from '../scene/glsl';
-import { LIGHT_BLENDING, type PointScale } from './droneLights';
+import { LIGHT_BLENDING, ROOT_TO_SCREEN, type PointScale } from './droneLights';
 
 /**
  * 残像。機体の通った跡を、丸い光の列で残して消していく。
@@ -26,7 +25,7 @@ uniform float since; // それを記録してから経った時間（STEP を 1 
 uniform float pixelScale;
 uniform float maxSize;
 uniform float sizeScale;
-varying vec3 vLight;
+varying vec3 vRoot; // 跡の色（明るさの 1/2.4 乗）
 
 void main() {
   float age = (mod(newest - slot, ${SLOTS.toFixed(1)}) + since) / ${SLOTS.toFixed(1)};
@@ -42,18 +41,18 @@ void main() {
   float px = ${SIZE.toFixed(2)} * sizeScale * (0.45 + 0.55 * left) * pixelScale / max(-mv.z, 0.1) * 1.8;
   float size = clamp(px, 2.0, maxSize * 0.4);
   float thin = min(1.0, px / size);
-  vLight = color * left * left * 0.55 * thin * thin;
+  vRoot = pow(color * (left * left * 0.6 * thin * thin), vec3(1.0 / 2.4));
   gl_PointSize = size;
 }
 `;
 
+// 中心から縁へ、明るさが (1 - r²) の 2.4 乗で弱まる丸（見た目）。2.4 乗なので、画素ごとのべき乗が要らない
 const FRAGMENT = /* glsl */ `
-varying vec3 vLight;
-${TO_SCREEN}
+varying vec3 vRoot;
+${ROOT_TO_SCREEN}
 void main() {
-  float r = min(1.0, length(gl_PointCoord - 0.5) * 2.0);
-  float fall = 1.0 - r * r;
-  gl_FragColor = vec4(toScreen(vLight * fall * fall), 1.0);
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  gl_FragColor = vec4(rootToScreen(vRoot * max(1.0 - dot(p, p), 0.0)), 1.0);
 }
 `;
 

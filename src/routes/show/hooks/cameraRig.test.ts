@@ -11,7 +11,9 @@ import {
   type RigInput,
   createCameraRig,
   fitDistance,
+  flockDistance,
 } from './cameraRig';
+import { createFlock, formationAt } from './flock';
 
 const NO_INSET = { right: 0, bottom: 0 };
 const BEAR = FORMATIONS.findIndex((f) => f.id === 'bear');
@@ -91,6 +93,76 @@ describe('fitDistance', () => {
     expect(fitDistance(390, 844, { right: 0, bottom: 420 })).toBeGreaterThan(
       fitDistance(390, 844, NO_INSET)
     );
+  });
+});
+
+describe('編隊の収まり', () => {
+  const PHONE = { w: 390, h: 844, inset: { right: 0, bottom: 132 } };
+
+  it('形になっている間は、全機を入れるために既定の距離から下がることはない', () => {
+    for (const [w, h, bottom] of [
+      [390, 844, 132],
+      [844, 390, 64],
+      [1440, 900, 80],
+    ] as const) {
+      const inset = { right: 0, bottom };
+      for (const f of FORMATIONS) {
+        const need = flockDistance(f.targets, w, h, inset);
+        expect(need, `${f.id} ${w}×${h}`).toBeLessThanOrEqual(fitDistance(w, h, inset));
+      }
+    }
+  });
+
+  /** from 番の演目から次の演目へ移る間に、いちばん端の機体が画面の横のどこまで行くか（1 = 端） */
+  const widest = (from: number, instant: boolean) => {
+    const { w, h, inset } = PHONE;
+    const to = (from + 1) % FORMATIONS.length;
+    const start = FORMATIONS[from]!.start + FORMATIONS[from]!.dur - 6;
+    const flock = createFlock(start, 'formation', false);
+    const rig = createCameraRig(w, h, { mode: 'orbit', formation: from, inset }, instant);
+    const camera = new THREE.PerspectiveCamera(FOV_ORBIT, w / h, 0.1, 2000);
+    const at = new THREE.Vector3();
+    let most = 0;
+    for (let k = 0; k < 13 * 20; k++) {
+      const t = (start + k / 20) % (FORMATIONS[8]!.start + FORMATIONS[8]!.dur);
+      flock.update(t, 1 / 20);
+      const formation = formationAt(t);
+      expect([from, to]).toContain(formation);
+      rig.update({ ...base, dt: 1 / 20, rotate: true, formation, flock: flock.positions });
+      const { position, dir } = rig.pose;
+      camera.position.set(...position);
+      camera.lookAt(at.set(...dir).add(camera.position));
+      camera.updateMatrixWorld();
+      for (let o = 0; o < flock.positions.length; o += 3) {
+        most = Math.max(most, Math.abs(at.fromArray(flock.positions, o).project(camera).x));
+      }
+    }
+    return most;
+  };
+
+  it('携帯の縦長の画面で、群れが広がる切り替えの間も、横に切れない', () => {
+    for (const id of ['torus', 'cube', 'heart', 'galaxy']) {
+      const from = FORMATIONS.findIndex((f) => f.id === id);
+      expect(widest(from, false), id).toBeLessThan(1);
+    }
+  });
+
+  it('「動きを減らす」設定では、切り替えの間もカメラを動かさない', () => {
+    const rig = makeRig({ w: 390, h: 844, instant: true });
+    run(rig, 1, 60);
+    const wide = new Float32Array([110, 60, 0]);
+    run(rig, 3, 60, { flock: wide });
+    expect(rig.update({ ...base, flock: wide })).toBe(false);
+  });
+
+  it('広がりに合わせて下がったあと、群れが止まったら動きも止まる', () => {
+    const rig = makeRig({ w: 390, h: 844 });
+    run(rig, 1, 60);
+    const near = Math.hypot(...rig.pose.position);
+    run(rig, 2, 60, { flock: new Float32Array([110, 60, 0]) });
+    expect(Math.hypot(...rig.pose.position)).toBeGreaterThan(near * 1.2);
+    run(rig, 3, 60, { playing: false });
+    expect(rig.update({ ...base, playing: false })).toBe(false);
   });
 });
 
@@ -193,12 +265,58 @@ describe('自動の往復', () => {
     expect(at(144)).toBeCloseTo(at(60), 0);
   });
 
-  it('演目が変わると、回しておいた向きから新しい正面へ戻る', () => {
+  it('演目が変わると、新しい正面から見せ直す', () => {
     const rig = makeRig();
-    rig.drag(600, 0, 'orbit'); // 150 度
-    run(rig, 2, 60, { rotate: true });
-    expect(Math.abs(azimuth(rig))).toBeGreaterThan(100);
-    run(rig, 7, 60, { rotate: true, formation: BEAR });
+    run(rig, 18, 60, { rotate: true });
+    expect(azimuth(rig)).toBeGreaterThan(30);
+    run(rig, 6, 60, { rotate: true, formation: BEAR });
+    expect(Math.abs(azimuth(rig))).toBeLessThan(15);
+  });
+
+  it('自分で選んだ向きは、演目が変わっても保ち、そこを中心に往復する', () => {
+    const rig = makeRig();
+    run(rig, 10, 60, { rotate: true });
+    rig.drag(400, 0, 'orbit'); // 100 度
+    run(rig, 1, 60, { rotate: true, held: true });
+    const chosen = azimuth(rig);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < 60 * 80; i++) {
+      const formation = i < 600 ? 0 : i < 2400 ? 1 : BEAR;
+      rig.update({ ...base, rotate: true, formation });
+      lo = Math.min(lo, azimuth(rig));
+      hi = Math.max(hi, azimuth(rig));
+    }
+    expect(hi - chosen).toBeGreaterThan(20);
+    expect(hi - chosen).toBeLessThan(25.5);
+    expect(chosen - lo).toBeGreaterThan(20);
+    expect(chosen - lo).toBeLessThan(25.5);
+  });
+
+  it('既定の構図へ戻すと、近い回り方で正面へ寄り、そこからまた往復する', () => {
+    for (const rotate of [true, false]) {
+      const rig = makeRig({ formation: BEAR });
+      rig.drag(-800, 90, 'orbit'); // 200 度と、見下ろし
+      rig.zoom(0.5, 'orbit');
+      run(rig, 2, 60, { rotate, formation: BEAR });
+      const turned = azimuth(rig);
+      expect(Math.abs(turned)).toBeGreaterThan(130);
+      rig.recenter();
+      rig.update({ ...base, rotate, formation: BEAR });
+      expect(Math.abs(azimuth(rig))).toBeGreaterThan(Math.abs(turned) - 15); // 飛ばない
+      run(rig, 8, 60, { rotate, formation: BEAR });
+      expect(Math.abs(azimuth(rig))).toBeLessThan(rotate ? 20 : 0.5);
+      expect(rig.pose.position[1]).toBeCloseTo(EYE_Y, 0);
+      expect(Math.hypot(...rig.pose.position)).toBeGreaterThan(300);
+    }
+  });
+
+  it('一周する視点から観客席へ戻ると、選んであった向きではなく正面へ戻る', () => {
+    const rig = makeRig({ formation: BEAR });
+    rig.drag(300, 0, 'orbit');
+    run(rig, 2, 60, { rotate: true, formation: BEAR });
+    run(rig, 12, 60, { mode: 'fly', formation: BEAR });
+    run(rig, 9, 60, { rotate: true, formation: BEAR });
     expect(Math.abs(azimuth(rig))).toBeLessThan(25);
   });
 

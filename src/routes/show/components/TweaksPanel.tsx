@@ -233,8 +233,8 @@ export const TweaksPanel = memo(function TweaksPanel({
             </div>
           </div>
           <Switch
-            label="ゆっくり回る"
-            hint="観客席の視点が、編隊のまわりを少しずつ回ります"
+            label="視点をゆっくり動かす"
+            hint="観客席から見る向きが、左右へ 25 度ずつ行き来します"
             on={prefs.rotate}
             onToggle={() => onToggle('rotate')}
           />

@@ -1,7 +1,10 @@
 import { Fragment, memo } from 'react';
+import { Icon } from '~/components/icons/Icon';
+import { useMenu } from '~/hooks/useMenu';
 import type { ComputedFormation } from '~/types/formations';
 import type { CameraMode, HudInfo, SpeedStep } from '../types';
 import { fmtSpeed, fmtTime } from '../utils';
+import { ActList } from './ActList';
 import type { BarKind, ViewControlKind } from './hudLayout';
 import { ProgrammeBar } from './ProgrammeBar';
 import { ShowIcon } from './ShowIcon';
@@ -14,6 +17,8 @@ interface Props {
   viewKind: ViewControlKind;
   /** 設定のボタンに文字を添えるか */
   settingsText: boolean;
+  /** 演目の一覧を並べる列の数 */
+  actColumns: number;
   formations: readonly ComputedFormation[];
   currentIndex: number;
   totalTime: number;
@@ -21,6 +26,8 @@ interface Props {
   playing: boolean;
   speed: SpeedStep;
   camera: CameraMode;
+  /** 音楽が鳴る設定か。置く幅が無い画面では null。ボタンを出さない（設定の側で切り替える） */
+  music: boolean | null;
   settingsOpen: boolean;
   /** 全画面にできない環境（iPhone など）では null。ボタンを出さない */
   fullscreen: boolean | null;
@@ -30,6 +37,7 @@ interface Props {
   onSeek: (i: number) => void;
   onCameraChange: (mode: CameraMode) => void;
   onCameraCycle: () => void;
+  onMusic: () => void;
   onSettings: (opener: HTMLElement) => void;
   onFullscreen: () => void;
 }
@@ -47,13 +55,14 @@ function Clock({ hud, total }: { hud: Store<HudInfo>; total: number }) {
 }
 
 /**
- * 下の操作欄。再生・演目の帯・視点・設定・全画面を 1 つにまとめる。
+ * 下の操作欄。再生・演目・視点・音・設定・全画面を 1 つにまとめる。
  * 並べ方（1 段か 2 段か）は hudLayout が画面の大きさから決める。読み上げと Tab の順は見た目の順と同じにする。
  */
 export const TransportBar = memo(function TransportBar({
   kind,
   viewKind,
   settingsText,
+  actColumns,
   formations,
   currentIndex,
   totalTime,
@@ -61,6 +70,7 @@ export const TransportBar = memo(function TransportBar({
   playing,
   speed,
   camera,
+  music,
   settingsOpen,
   fullscreen,
   onPlayToggle,
@@ -69,10 +79,12 @@ export const TransportBar = memo(function TransportBar({
   onSeek,
   onCameraChange,
   onCameraCycle,
+  onMusic,
   onSettings,
   onFullscreen,
 }: Props) {
   const current = formations[currentIndex];
+  const acts = useMenu({ columns: actColumns });
 
   const transport = (
     <div className="bar-transport">
@@ -110,10 +122,14 @@ export const TransportBar = memo(function TransportBar({
   const programme = (
     <div className="bar-programme">
       <p className="now">
-        <span className="now-name">{current?.jp}</span>
-        <span className="now-count">
-          {currentIndex + 1}/{formations.length}
-        </span>
+        <button {...acts.buttonProps} type="button" className="now-pick" title="演目を選ぶ">
+          <span className="show-vh">演目を選ぶ：</span>
+          <span className="now-name">{current?.jp}</span>
+          <span className="now-count">
+            {currentIndex + 1}/{formations.length}
+          </span>
+          <Icon name="up" size={16} />
+        </button>
         {speed !== 1 && <span className="now-speed">速さ {fmtSpeed(speed)}</span>}
         <Clock hud={hud} total={totalTime} />
       </p>
@@ -136,6 +152,18 @@ export const TransportBar = memo(function TransportBar({
         onChange={onCameraChange}
         onCycle={onCameraCycle}
       />
+      {music !== null && (
+        <button
+          type="button"
+          className={`bar-btn${music ? ' on' : ''}`}
+          onClick={onMusic}
+          aria-label="アンビエント音楽 (M)"
+          aria-pressed={music}
+          title={music ? '音楽を切る（M）' : '音楽を入れる（M）'}
+        >
+          <ShowIcon name={music ? 'soundOn' : 'soundOff'} />
+        </button>
+      )}
       <button
         type="button"
         className={`bar-btn${settingsText ? ' with-text' : ''}${settingsOpen ? ' on' : ''}`}
@@ -181,6 +209,15 @@ export const TransportBar = memo(function TransportBar({
       {parts.map(([key, node]) => (
         <Fragment key={key}>{node}</Fragment>
       ))}
+      {acts.open && (
+        <ActList
+          formations={formations}
+          currentIndex={currentIndex}
+          columns={actColumns}
+          menu={acts}
+          onSeek={onSeek}
+        />
+      )}
     </div>
   );
 });

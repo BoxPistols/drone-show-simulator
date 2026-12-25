@@ -4,6 +4,7 @@ import { listenCameraKeys } from './cameraKeys';
 const on = {
   onDrag: vi.fn<(dx: number, dy: number) => void>(),
   onZoom: vi.fn<(ratio: number) => void>(),
+  onHome: vi.fn<() => void>(),
 };
 /** ページのショートカットの代わり */
 const page = vi.fn();
@@ -58,6 +59,18 @@ describe('listenCameraKeys', () => {
     expect(near! * far!).toBeCloseTo(1, 9);
   });
 
+  it('Home で既定の構図へ戻す。送れる欄の中では、欄の先頭へ送る働きに任せる', () => {
+    press('Home');
+    expect(on.onHome).toHaveBeenCalledTimes(1);
+    expect(page).not.toHaveBeenCalled();
+    const box = add('<div style="overflow-y: auto"><button></button></div>');
+    Object.defineProperty(box, 'scrollHeight', { value: 900 });
+    Object.defineProperty(box, 'clientHeight', { value: 400 });
+    press('Home', {}, box.querySelector('button')!);
+    expect(on.onHome).toHaveBeenCalledTimes(1);
+    expect(page).toHaveBeenCalledTimes(1);
+  });
+
   it('入力欄・スライダー・開いているダイアログの中では働かない', () => {
     for (const html of [
       '<input />',
@@ -68,9 +81,11 @@ describe('listenCameraKeys', () => {
       const box = add(html);
       press('ArrowLeft', { shiftKey: true }, box.querySelector('button') ?? box);
       press('PageDown', {}, box);
+      press('Home', {}, box);
     }
     expect(on.onDrag).not.toHaveBeenCalled();
     expect(on.onZoom).not.toHaveBeenCalled();
+    expect(on.onHome).not.toHaveBeenCalled();
   });
 
   it('ボタンにフォーカスがあっても回せるが、送れる欄の中の PageDown は取らない', () => {

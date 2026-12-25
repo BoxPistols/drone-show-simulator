@@ -22,10 +22,14 @@ export const FOV_ORBIT = 45;
 export const FOV_DRONE = 75;
 
 const DIST_MIN = 120;
-/** 編隊が収まる半径（m）。心臓の幅が約 141m */
-const FIT_RADIUS = 75;
+/** 形になった編隊が収まる半径（m）。いちばん広いのは波紋の角で約 74m。残りは画面の端との余白 */
+const FIT_RADIUS = 78;
 /** 注視点から編隊の上端までの高さ（m）と余白 */
 const FIT_TOP = 100;
+/** 演目の切り替えで群れが広がっている間の余白（割合） */
+const FIT_SPARE = 1.04;
+/** 広がった群れに合わせて下がったあと、元の距離へ戻る速さ（1/秒）。約 4 秒かける（見た目） */
+const SETTLE_RATE = 0.8;
 const DIST_CAP = 760;
 const LAT_MAX = 70;
 
@@ -91,19 +95,53 @@ export interface StageInset {
   bottom: number;
 }
 
+/** 隠れていない範囲の、画面の中心から端までの傾き（視線の先 1m あたり、横と上へ何 m まで写るか） */
+function openTan(width: number, height: number, inset: StageInset): { side: number; up: number } {
+  const t = Math.tan((FOV_ORBIT / 2) * RAD);
+  const h = Math.max(1, height);
+  return {
+    side: (t * Math.max(width * 0.3, width - inset.right)) / h,
+    up: (t * Math.max(h * 0.3, h - inset.bottom)) / h,
+  };
+}
+
+/** 半径 r（m）の輪が、どの向きから見ても横に切れない距離（m） */
+const ringDistance = (r: number, side: number) => r * Math.hypot(1, 1 / side);
+
+/** 形になった編隊が、横にも縦にも切れない、いちばん近い距離（m） */
+function nearestDistance(width: number, height: number, inset: StageInset): number {
+  const { side, up } = openTan(width, height, inset);
+  return Math.max(ringDistance(FIT_RADIUS, side), FIT_TOP / up);
+}
+
 /**
- * 編隊が横にも縦にも切れない距離（m）。
+ * 形になった編隊を見せる距離（m）。
  * 縦長の画面では横の画角が狭くなるので遠ざかる。右や下に操作部品が出ているときは、残りの広さで考える
  */
 export function fitDistance(width: number, height: number, inset: StageInset): number {
-  const t = Math.tan((FOV_ORBIT / 2) * RAD);
-  const h = Math.max(1, height);
-  const side = (t * Math.max(width * 0.3, width - inset.right)) / h;
-  const up = (t * Math.max(h * 0.3, h - inset.bottom)) / h;
-  return Math.min(
-    DIST_CAP,
-    Math.max(BASE_DIST, FIT_RADIUS / Math.sin(Math.atan(side)), FIT_TOP / up)
-  );
+  return Math.min(DIST_CAP, Math.max(BASE_DIST, nearestDistance(width, height, inset)));
+}
+
+/**
+ * いまの機体の位置（m、x・y・z の並び）で、どの向きから見ても全機が画面に入る距離（m）。
+ * 演目の切り替えでは群れがいちど広がるので、その間だけ下がるために使う
+ */
+export function flockDistance(
+  positions: ArrayLike<number>,
+  width: number,
+  height: number,
+  inset: StageInset
+): number {
+  const { side, up } = openTan(width, height, inset);
+  let ring = 0;
+  let top = 0;
+  for (let o = 0; o < positions.length; o += 3) {
+    const r = Math.hypot(positions[o]!, positions[o + 2]!);
+    ring = Math.max(ring, r);
+    // 手前へ来たときに、いちばん高く写る
+    top = Math.max(top, r + (positions[o + 1]! - LOOK_Y) / up);
+  }
+  return FIT_SPARE * Math.max(ringDistance(ring, side), top);
 }
 
 /** 距離 dist（m）で、目の高さが MIN_EYE_Y を下回らない、いちばん低い見上げの角度（度） */
@@ -125,6 +163,8 @@ export interface RigInput {
   host: Readonly<Vec3>;
   /** 編隊の中心 */
   center: Readonly<Vec3>;
+  /** 全機の位置（m、x・y・z の並び）。群れが動いた回だけ渡す。広がった分だけカメラを下げる */
+  flock?: ArrayLike<number>;
   /** 前回からの実時間（秒） */
   dt: number;
 }
@@ -139,6 +179,8 @@ export interface CameraRig {
   drag: (dx: number, dy: number, mode: CameraMode) => void;
   /** 拡大・縮小。ratio が 1 より大きいと遠ざかる（機体目線では画角が広がる） */
   zoom: (ratio: number, mode: CameraMode) => void;
+  /** 利用者が動かした向き・高さ・距離・見回しをやめて、既定の構図へ戻す */
+  recenter: () => void;
   /** 1 回ぶん進める。姿かずれが変わったら true */
   update: (input: RigInput) => boolean;
 }
@@ -165,10 +207,14 @@ export function createCameraRig(
     speed: 0,
     phase: 0,
     formation: initial.formation,
+    /** 利用者が向きを選んだあとの、往復の中心（度）。選んでいなければ null で、演目の正面が中心になる */
+    center: null as number | null,
   };
   const user = { lon: 0, tilt: 0, zoom: 1, returning: false };
   /** 目標に追いついていく、いまの値 */
   const cur = { lon: auto.lon, lat: 0, dist: fitDistance(viewW, viewH, inset) };
+  /** 広がった群れを画面に入れるための距離（m）。広がるときはすぐ、縮むときはゆっくり合わせる */
+  let roomy = 0;
   // ---- 一周 ----
   const fly = { lon: 0, tilt: 0, t: 0 };
   // ---- 機体目線。aim は編隊の中心への向き、look は利用者の見回し ----
@@ -176,6 +222,7 @@ export function createCameraRig(
   const look = { yaw: 0, pitch: 0, fov: FOV_DRONE, rYaw: 0, rPitch: 0, rFov: FOV_DRONE };
 
   let mode = initial.mode;
+  let formation = initial.formation;
   let hostId = -1;
   let fresh = true;
   const pose: Pose = { position: [0, EYE_Y, BASE_DIST], dir: [0, 0, -1], fov: FOV_ORBIT };
@@ -183,8 +230,24 @@ export function createCameraRig(
   let blend: { from: Pose; age: number } | null = null;
 
   const lonNow = () => auto.lon + user.lon + fly.lon;
+  /** 利用者の拡大・縮小を除いた距離（m） */
+  const baseDist = () => Math.min(DIST_CAP, Math.max(fitDistance(viewW, viewH, inset), roomy));
   /** 観客席から編隊を見上げる角度（度、負）。目の高さが EYE_Y になる */
-  const seatLat = () => Math.asin((EYE_Y - LOOK_Y) / fitDistance(viewW, viewH, inset)) / RAD;
+  const seatLat = () => Math.asin((EYE_Y - LOOK_Y) / baseDist()) / RAD;
+
+  /** 近い回り方で、演目の正面へ寄せ始める。利用者が選んだ向きは忘れる */
+  function faceFront() {
+    const from = lonNow();
+    const lag = cur.lon - from;
+    auto.lon = frontOf(formation);
+    auto.speed = 0;
+    auto.phase = 0;
+    auto.center = null;
+    fly.lon = 0;
+    user.lon = wrapDeg(from - auto.lon);
+    user.returning = true;
+    cur.lon = lonNow() + lag;
+  }
 
   function orbitGoal(input: RigInput, out: Pose) {
     const { dt } = input;
@@ -193,14 +256,12 @@ export function createCameraRig(
       fly.t += dt;
       fly.lon += dt * FLY_DEG_PER_SEC;
     } else if (input.rotate && input.playing && !input.held) {
-      if (auto.formation !== input.formation) {
-        // 新しい演目は正面から見せ直す。利用者が回したぶんも戻す
-        auto.phase = 0;
-        user.returning = true;
-      }
+      // 新しい演目は正面から見せ直す。利用者が向きを選んだあとは、その向きを中心に往復を続ける
+      if (auto.formation !== input.formation && auto.center === null) auto.phase = 0;
       auto.phase += dt;
       const goal =
-        frontOf(input.formation) + SWAY_DEG * Math.sin((2 * Math.PI * auto.phase) / SWAY_PERIOD);
+        (auto.center ?? frontOf(input.formation)) +
+        SWAY_DEG * Math.sin((2 * Math.PI * auto.phase) / SWAY_PERIOD);
       // 行き過ぎないばね（臨界減衰）の、dt 秒後の正確な値
       const gap = auto.lon - goal;
       const b = auto.speed + FRONT_RATE * gap;
@@ -213,11 +274,17 @@ export function createCameraRig(
     auto.formation = input.formation;
     if (user.returning) user.lon *= Math.exp(-FRONT_RATE * dt);
 
-    const base = fitDistance(viewW, viewH, inset);
+    if (input.flock && !instant) {
+      const need = flockDistance(input.flock, viewW, viewH, inset);
+      roomy = need > roomy ? need : roomy + (need - roomy) * (1 - Math.exp(-SETTLE_RATE * dt));
+    }
+    const base = baseDist();
     let dist = clamp(base * user.zoom, DIST_MIN, Math.max(480, base * 1.5));
     let lat = seatLat() + user.tilt;
     if (input.mode === 'fly') {
-      dist *= 0.92 + 0.12 * Math.sin(fly.t * 0.06);
+      // 縦長の画面では、近づくときも編隊が切れない距離までにする
+      const near = Math.max(nearestDistance(viewW, viewH, inset), roomy) * user.zoom;
+      dist = Math.max(dist * (0.92 + 0.12 * Math.sin(fly.t * 0.06)), Math.min(dist, near));
       lat = FLY_LAT + FLY_LAT_SWING * Math.sin(fly.t * 0.09) + fly.tilt;
     }
     lat = clamp(lat, minLat(dist), LAT_MAX);
@@ -286,6 +353,10 @@ export function createCameraRig(
       }
       user.lon -= dx * DRAG_LON;
       user.returning = false;
+      if (m === 'orbit' && dx !== 0) {
+        auto.center = auto.lon;
+        auto.phase = 0;
+      }
       if (m === 'fly') fly.tilt = clamp(fly.tilt + dy * DRAG_LAT, -40, 60);
       else {
         const seat = seatLat();
@@ -296,8 +367,17 @@ export function createCameraRig(
       if (m === 'drone') look.fov = clamp(look.fov * ratio, 35, 110);
       else user.zoom = clamp(user.zoom * ratio, 0.3, 1.5);
     },
+    recenter() {
+      faceFront();
+      user.tilt = 0;
+      user.zoom = 1;
+      fly.tilt = 0;
+      look.yaw = look.pitch = 0;
+      look.fov = FOV_DRONE;
+    },
     update(input) {
       const before = [...pose.position, ...pose.dir, pose.fov, shift.x, shift.y];
+      formation = input.formation;
 
       const switched = input.mode !== mode;
       const rehosted = input.mode === 'drone' && input.hostId !== hostId;
@@ -311,11 +391,7 @@ export function createCameraRig(
         if (switched) look.fov = look.rFov = FOV_DRONE;
       }
       if (switched && mode === 'fly') {
-        // 一周の途中で観客視点へ戻るときは、近い回り方で正面へ寄せる
-        user.lon = wrapDeg(lonNow() - auto.lon);
-        user.returning = true;
-        cur.lon = auto.lon + user.lon;
-        fly.lon = 0;
+        faceFront();
         fly.tilt = 0;
         fly.t = 0;
       }

@@ -2,6 +2,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FORMATIONS, TOTAL_TIME } from '~/lib/formations';
+import { fmtTime } from '../utils';
 import { hudStore } from './testing';
 import { TransportBar } from './TransportBar';
 
@@ -12,6 +13,7 @@ function defaults(): Props {
     kind: 'row',
     viewKind: 'segment',
     settingsText: true,
+    actColumns: 3,
     formations: FORMATIONS,
     currentIndex: 2,
     totalTime: TOTAL_TIME,
@@ -19,6 +21,7 @@ function defaults(): Props {
     playing: true,
     speed: 1,
     camera: 'orbit',
+    music: false,
     settingsOpen: false,
     fullscreen: false,
     onPlayToggle: vi.fn(),
@@ -27,17 +30,18 @@ function defaults(): Props {
     onSeek: vi.fn(),
     onCameraChange: vi.fn(),
     onCameraCycle: vi.fn(),
+    onMusic: vi.fn(),
     onSettings: vi.fn(),
     onFullscreen: vi.fn(),
   };
 }
 
 describe('<TransportBar>', () => {
-  it('puts playback, the act strip, the view, settings and full screen in one toolbar', () => {
+  it('puts playback, the acts, the view, music, settings and full screen in one toolbar', () => {
     render(<TransportBar {...defaults()} />);
     const bar = within(screen.getByRole('toolbar', { name: /再生コントロール/ }));
-    // 前・再生・次 ＋ 演目 9 ＋ 設定・全画面
-    expect(bar.getAllByRole('button')).toHaveLength(3 + FORMATIONS.length + 2);
+    // 前・再生・次 ＋ 演目名（一覧を開く） ＋ 演目 9 ＋ 音楽・設定・全画面
+    expect(bar.getAllByRole('button')).toHaveLength(3 + 1 + FORMATIONS.length + 3);
     expect(bar.getAllByRole('radio')).toHaveLength(3);
   });
 
@@ -124,10 +128,47 @@ describe('<TransportBar>', () => {
     expect(order()[0]).toBe('演目');
   });
 
-  it('drops the act strip on very low screens but keeps prev / next', () => {
-    render(<TransportBar {...defaults()} kind="mini" />);
+  it('drops the act strip on very low screens but still lets you pick any act by name', async () => {
+    const props = defaults();
+    render(<TransportBar {...props} kind="mini" />);
     expect(screen.queryByRole('group', { name: '演目' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /次の演目/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^演目を選ぶ： ?円環 ?3\/9$/ }));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /立方体/ }));
+    expect(props.onSeek).toHaveBeenCalledWith(6);
+  });
+
+  it('opens the list on the act that is showing, with the start time of every act', async () => {
+    const user = userEvent.setup();
+    const props = defaults();
+    render(<TransportBar {...props} />);
+    const opener = screen.getByRole('button', { name: /^演目を選ぶ/ });
+    await user.click(opener);
+    const items = within(screen.getByRole('menu', { name: '演目の一覧' })).getAllByRole(
+      'menuitemradio'
+    );
+    expect(items).toHaveLength(FORMATIONS.length);
+    items.forEach((item, i) => expect(item).toHaveTextContent(fmtTime(FORMATIONS[i]!.start)));
+    expect(items[2]).toHaveAttribute('aria-checked', 'true');
+    expect(items[2]).toHaveFocus();
+    // 3 列なので、上下は 1 行（3 つ）ずつ動く
+    await user.keyboard('{ArrowDown}{ArrowRight}{Enter}');
+    expect(props.onSeek).toHaveBeenCalledWith(6);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('switches the music from the bar, or leaves it to the settings where it does not fit', async () => {
+    const props = defaults();
+    const { rerender } = render(<TransportBar {...props} />);
+    const button = screen.getByRole('button', { name: /音楽/ });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(button);
+    expect(props.onMusic).toHaveBeenCalledTimes(1);
+    rerender(<TransportBar {...props} music />);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    rerender(<TransportBar {...props} music={null} />);
+    expect(screen.queryByRole('button', { name: /音楽/ })).not.toBeInTheDocument();
   });
 
   it('hides the full screen button where the browser cannot do it', () => {

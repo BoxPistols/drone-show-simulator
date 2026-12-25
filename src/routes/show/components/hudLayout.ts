@@ -38,6 +38,10 @@ export interface HudLayout {
   view: ViewControlKind;
   /** 設定のボタンに文字を添えるか */
   settingsText: boolean;
+  /** 音の入・切を操作欄にも置くか。置けない幅では、設定の中だけにある */
+  music: boolean;
+  /** 演目の一覧を並べる列の数 */
+  actColumns: 2 | 3;
   /** 機体を送る操作の置き場。menu = 上のメニューの右端 / bar = 操作欄の上 */
   droneStrip: 'menu' | 'bar';
   /** メニューと操作欄の文字の下に敷く暗がりが、舞台の側へ消えていく長さ */
@@ -67,12 +71,19 @@ export const BAR_MAX_RATIO = 0.3;
 const ROW_MIN_W = 680;
 /** 視点を文字つきのボタンで出せる幅の下限（px）。上の計算より、右の操作が 54px 広い */
 const VIEW_CYCLE_MIN_W = 740;
-/** 視点を 3 つ並べて出せる幅の下限（px） */
-const VIEW_SEGMENT_MIN_W = 900;
-/** 設定のボタンに文字を添える幅の下限（px）。帯に演目名が並ぶ 480px を残せる広さ */
+/** 音の入・切を置ける幅の下限（px）。上の計算に、ボタン 44 とすき間 4 を足しても帯に 304px が残る */
+const MUSIC_MIN_W = 780;
+/** 視点を 3 つ並べて出せる幅の下限（px）。右の操作が 332 になっても、帯に演目名が並ぶ 480px を残せる広さ */
+const VIEW_SEGMENT_MIN_W = 1040;
+/** 設定のボタンに文字を添える幅の下限（px）。右の操作は 370 になる。決め方は上と同じ */
 const SETTINGS_TEXT_MIN_W = 1100;
 /** 2 段のとき、視点を文字つきで出せる幅の下限（px）。再生と右の操作を並べて 370px 使う */
 const STACK_VIEW_TEXT_MIN_W = 372;
+/**
+ * 演目の一覧を 3 列にできる幅の下限（px）。1 列に、番号・4 文字の名前・始まる時刻で 135px、
+ * 左右の余白と枠に 38px 使う
+ */
+const ACT_LIST_WIDE_MIN_W = 450;
 /** 機体を送る操作を上のメニューの右に置ける幅の下限（px）。メニュー約 490 ＋ 操作約 380 */
 const STRIP_IN_MENU_MIN_W = 880;
 
@@ -155,6 +166,8 @@ export function hudLayout({
     barHeight,
     view: pickView(bar, usableW),
     settingsText: usableW >= SETTINGS_TEXT_MIN_W,
+    music: usableW >= MUSIC_MIN_W,
+    actColumns: usableW >= ACT_LIST_WIDE_MIN_W ? 3 : 2,
     droneStrip,
     fade,
     stageInset: { right: columnOpen ? settingsSize : 0, bottom: bottomUi },
