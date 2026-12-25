@@ -3,7 +3,7 @@
  * CSS（show.css の変数）・舞台の中心ずらし（useDroneShow の stageInset）・小窓の置き場（pip.ts）が
  * 同じ答えを使うので、片方の寸法だけを直して重なることがない。長さはすべて CSS の px。
  */
-import type { PipArea, PipRect } from '../pip';
+import { FULL_COLUMN_H, type PipArea, type PipRect } from '../pip';
 
 export interface SafeArea {
   top: number;
@@ -159,6 +159,12 @@ export function hudLayout({
   const pipGap = sheetOpen ? PIP_GAP : droneStrip === 'bar' ? strip : veil;
   const flow = stageW > height ? 'column' : 'row';
   const sideRight = columnOpen ? PIP_SIDE : PIP_SIDE + safe.right;
+  const pipTop = safe.top + MENU_H + PIP_GAP;
+  const pipBottom = height - bottomUi - pipGap;
+  // 右に縦に並べるときは、上のメニューの暗がりも避ける（メニューの下端から fade の長さで、濃さ 0.14 以下になる）。
+  // 避けるために小窓を小さくはしない。4 つを上限の大きさで並べても余る高さの分だけ下げる
+  const spare = flow === 'column' ? pipBottom - pipTop - FULL_COLUMN_H : 0;
+  const pipDrop = Math.min(Math.max(0, spare), Math.max(0, fade - PIP_GAP));
   return {
     settings,
     settingsSize,
@@ -178,8 +184,8 @@ export function hudLayout({
           ? Math.max(safe.left + PIP_SIDE, Math.round(stageW * PIP_COLUMN_FROM))
           : safe.left + PIP_GAP,
       right: stageW - (flow === 'column' ? sideRight : sideRight - PIP_SIDE + PIP_GAP),
-      top: safe.top + MENU_H + PIP_GAP,
-      bottom: height - bottomUi - pipGap,
+      top: pipTop + pipDrop,
+      bottom: pipBottom,
     },
   };
 }

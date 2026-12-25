@@ -9,7 +9,7 @@
  *   --bar-h          下の操作欄の高さ（ホームバーの分を含む）
  *   --side           右の設定の列で隠れる幅。閉じていれば 0
  *   --settings-size  設定の列の幅、またはシートの高さ
- *   --fade           文字の下に敷いた暗がりが、舞台の側へ消えていく長さ
+ *   --fade           文字の下に敷いた暗がりが、舞台の側へ消えていく長さ（上のメニューは 1.5 倍）
  *   data-bar         row（1 段）/ stack（2 段）/ mini（帯なし）
  *   data-strip       機体を送る操作の置き場。menu（上の右端）/ bar（操作欄の上）
  *   data-settings    column（右の列）/ sheet（下からのシート）
@@ -155,17 +155,20 @@
   }
 }
 
-/* 上のメニューと下の操作欄の、文字の下に敷く暗がり。画面の端の 0.84 から文字の端の 0.72 まで薄くし、
-   そこから --fade かけて消す。0.72 は、後ろが真っ白でも --text-2 との対比が 5:1 になる濃さ。
+/* 上のメニューと下の操作欄の、文字の下に敷く暗がり。画面の端から文字の端まで濃く、そこから舞台の側へ消す。
    消えていく途中は、縁が帯に見えないよう両端をなだらかにする（途中の値は見た目） */
 .show-page .show-menu::before,
 .show-page .show-bar::before {
   content: '';
   position: absolute;
-  inset: 0 0 calc(-1 * var(--fade));
   z-index: -1;
+  pointer-events: none;
+}
+/* 下は、海の映り込みが明るいので濃くする。文字の端の 0.72 は、後ろが真っ白でも --text-2 との対比が 5:1 になる濃さ */
+.show-page .show-bar::before {
+  inset: calc(-1 * var(--fade)) 0 0;
   background: linear-gradient(
-    var(--toward, to bottom),
+    to top,
     rgb(var(--shade) / 0.84),
     rgb(var(--shade) / 0.72) calc(100% - var(--fade) - 4px),
     rgb(var(--shade) / 0.56) calc(100% - var(--fade) * 0.76),
@@ -174,11 +177,22 @@
     rgb(var(--shade) / 0.03) calc(100% - var(--fade) * 0.1),
     rgb(var(--shade) / 0)
   );
-  pointer-events: none;
 }
-.show-page .show-bar::before {
-  --toward: to top;
-  inset: calc(-1 * var(--fade)) 0 0;
+/* 上は、下と同じ濃さだと黄昏と夜明けの明るい空で黒い帯に見えるので、薄くして 1.5 倍の長さで消す。
+   文字は --text にするので、文字の端の 0.62 でも、後ろが真っ白のときの対比は 5:1 になる */
+.show-page .show-menu::before {
+  /* 文字の端から、消え終わる所まで。メニューの下端より 16px 上から薄くし始める */
+  --len: calc(var(--fade) * 1.5 + 16px);
+  inset: 0 0 calc(16px - var(--len));
+  background: linear-gradient(
+    rgb(var(--shade) / 0.7),
+    rgb(var(--shade) / 0.62) calc(100% - var(--len)),
+    rgb(var(--shade) / 0.56) calc(100% - var(--len) * 0.8),
+    rgb(var(--shade) / 0.4) calc(100% - var(--len) * 0.6),
+    rgb(var(--shade) / 0.22) calc(100% - var(--len) * 0.4),
+    rgb(var(--shade) / 0.06) calc(100% - var(--len) * 0.2),
+    rgb(var(--shade) / 0)
+  );
 }
 
 /* ==== 上のメニュー ====
@@ -188,12 +202,13 @@
   background: none;
   border: 0;
 }
-.show-page .show-menu .nav-item.active {
-  background: var(--lift);
+/* いまのページの面は、ほかのページと同じ --accent-soft のまま（後ろが明るくても文字の対比が変わらない） */
+.show-page .show-menu .nav-item {
+  color: var(--text);
 }
 /* 指したときの見た目は、共通の部品と同じく、ホバーできる端末だけに付ける（以下も同じ） */
 @media (hover: hover) {
-  .show-page .show-menu .nav-item:hover {
+  .show-page .show-menu .nav-item:not(.active):hover {
     background: var(--lift);
   }
 }
@@ -301,7 +316,13 @@
 .show-page .now-pick::after {
   content: '';
   position: absolute;
-  inset: -14px -10px 0;
+  inset: -14px -8px 0;
+}
+/* 指では高さ 44px。機体を送る操作が上にある間だけ、その操作に譲って 39px になる */
+@media (pointer: coarse) {
+  .show-page .now-pick::after {
+    inset: -19px -8px 0;
+  }
 }
 .show-page .now-pick .ui-icon {
   align-self: center;
@@ -523,6 +544,10 @@
 .show-page .show-bar:has(.act-list) {
   z-index: 22;
 }
+/* 一覧の後ろから端だけがのぞくので、開いている間は出さない */
+.show-page[data-strip='bar']:has(.act-list) .view-pill {
+  visibility: hidden;
+}
 .show-page .act-list {
   position: absolute;
   bottom: calc(100% + 6px);
@@ -610,6 +635,10 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+}
+/* 上のメニューの薄い暗がりに載るときは、補足の文字も明るくする */
+.show-page[data-strip='menu'] .vp-mode {
+  color: var(--text);
 }
 .show-page[data-strip='menu'] .view-pill {
   top: calc(env(safe-area-inset-top, 0px) + 6px);
@@ -1110,6 +1139,31 @@
   display: flex;
   justify-content: flex-end;
   margin-top: 12px;
+}
+
+/* ==== 端末が色を置き換える設定（ハイコントラスト） ====
+   塗りは地の色に置き換わって消えるので、塗りだけで見せている物をシステムの色で塗り直す。
+   光の色と空の見本は、色そのものが中身なので置き換えない */
+@media (forced-colors: active) {
+  .show-page .act-line {
+    border: 1px solid CanvasText;
+  }
+  .show-page .act.past .act-line,
+  .show-page .act-fill {
+    background: CanvasText;
+  }
+  .show-page .set-tile-sample {
+    forced-color-adjust: none;
+  }
+  .show-page .set-switch-track::before {
+    background: CanvasText;
+  }
+  .show-page .set-switch[aria-checked='true'] .set-switch-track {
+    background: Highlight;
+  }
+  .show-page .set-switch[aria-checked='true'] .set-switch-track::before {
+    background: HighlightText;
+  }
 }
 
 /* ==== 短い知らせ（全ページ共通の部品）の位置 ====

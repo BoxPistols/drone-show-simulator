@@ -54,6 +54,8 @@ const COLUMN_MAX_H = 135;
 const COLUMN_MIN_H = 72;
 /** 1 列だとこれより低くなるとき、2 列を試す（px、見た目）。細い縦の列より、少し大きい 2 列のほうが見やすい */
 const SINGLE_COLUMN_MIN_H = 88;
+/** 4 つを上限の大きさで縦に並べたときの、列の高さ（px） */
+export const FULL_COLUMN_H = MAX_PIPS * COLUMN_MAX_H + (MAX_PIPS - 1) * GAP;
 
 function columnLayout(area: PipArea, count: number): PipRect[] {
   const availW = area.right - area.left;

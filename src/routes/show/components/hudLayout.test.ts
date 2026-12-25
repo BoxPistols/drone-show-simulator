@@ -165,6 +165,25 @@ describe('hudLayout', () => {
       expect(input.height - l.barHeight - l.pips.bottom).toBeGreaterThanOrEqual(l.fade * 0.7);
     }
   });
+
+  it('starts the PiP column below the veil of the menu, but never shrinks a PiP for it', () => {
+    const tallest = (l: HudLayout) => pipLayout({ count: 4, area: l.pips })[0]?.h;
+    const roomy = layout(1440, 900);
+    expect(roomy.pips.top).toBe(MENU_H + roomy.fade);
+    expect(tallest(roomy)).toBe(135);
+    // 高さの足りない画面では、暗がりに重なっても、小窓を小さくしない
+    const low = layout(1280, 720);
+    expect(low.pips.top).toBe(MENU_H + 12);
+    // 途中の高さでは、余った分だけ下げる
+    for (let height = 740; height <= 860; height += 4) {
+      const l = layout(1280, height);
+      expect(l.pips.top).toBeGreaterThanOrEqual(MENU_H + 12);
+      expect(l.pips.top).toBeLessThanOrEqual(MENU_H + l.fade);
+      if (l.pips.top > MENU_H + 12) expect(tallest(l), `高さ ${height}`).toBe(135);
+    }
+    // 縦長の画面では、小窓は操作欄の上に横へ並ぶので変えない
+    expect(layout(390, 844).pips.top).toBe(MENU_H + 12);
+  });
 });
 
 describe('toastPlace', () => {
