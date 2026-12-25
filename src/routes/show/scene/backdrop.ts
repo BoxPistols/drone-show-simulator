@@ -6,21 +6,36 @@ import type { Reflections, SharedUniforms } from './reflections';
 import { WAVE_RANGE } from './waves';
 
 /**
- * 空と海。画面全体を覆う三角形 1 枚で、画素ごとの視線の向きから描き分ける。上を向く視線は空、下を向く視線は
- * y = 0 の海面との交点の色。板やドームの端が無いので、カメラがどの高さ・どの向きでも水平線まで途切れない。
+ * 空と海。画面を水平線で 2 つに分け、画素ごとの視線の向きから塗る。上は空、下は y = 0 の海面との交点の色。
+ * 板やドームの端が無いので、カメラがどの高さ・どの向きでも水平線まで途切れない。
+ *
+ * 1 枚の中で if で描き分けないのは、GPU の無い環境の描画が if の両側を計算し、空の画素でも海の分の時間が
+ * かかるため。軽量モードで使わない波・雲・映り込みも、同じ理由で if ではなく LITE の組み立てで外す
  */
 
 const VERTEX = /* glsl */ `
 varying vec3 vRay;
+invariant gl_Position; // 空と海の境目に、隙間も重なりも作らない
 void main() {
-  // 画面の位置 → カメラから見た向き。投影行列を逆にたどるので、画面の中心をずらした投影（setViewOffset）にも合う
-  vec3 v = vec3(
-    (position.x + projectionMatrix[2][0]) / projectionMatrix[0][0],
-    (position.y + projectionMatrix[2][1]) / projectionMatrix[1][1],
-    -1.0
-  );
-  vRay = v * mat3(viewMatrix); // 回転の逆は転置
-  gl_Position = vec4(position.xy, 0.0, 1.0);
+  // 画面の位置 (x, y) の視線の向きは right x + top y + middle。投影行列を逆にたどるので、
+  // 画面の中心をずらした投影（setViewOffset）にも合う
+  mat3 back = transpose(mat3(viewMatrix)); // 回転の逆は転置
+  vec3 right = back[0] / projectionMatrix[0][0];
+  vec3 top = back[1] / projectionMatrix[1][1];
+  vec3 middle = right * projectionMatrix[2][0] + top * projectionMatrix[2][1] - back[2];
+  // 高さの成分が 0 になる直線が水平線。画面の中心から角までは 1.42 なので、1.5 まで塗れば覆える
+  vec2 tilt = vec2(right.y, top.y);
+  float steep = max(length(tilt), 1e-5);
+  vec2 up = length(tilt) > 1e-5 ? tilt / steep : vec2(0.0, 1.0);
+  float horizon = clamp(-middle.y / steep, -1.5, 1.5);
+#ifdef SKY
+  float end = 1.5;
+#else
+  float end = -1.5;
+#endif
+  vec2 p = up * mix(horizon, end, position.y) + vec2(up.y, -up.x) * (position.x * 1.5);
+  vRay = right * p.x + top * p.y + middle;
+  gl_Position = vec4(p, 0.0, 1.0);
 }
 `;
 
@@ -55,18 +70,24 @@ vec2 waves(vec2 p, float size, vec2 drift) {
 
 /** 薄い雲の濃淡（空の明るさに掛ける）。低い空ほど横に長い帯に見える */
 float cloudsAt(vec3 d) {
-  if (uWaves < 0.5) return 1.0;
+#ifdef LITE
+  return 1.0;
+#else
   // 一定の高さの雲の層を見上げる形。0.07 は、低い空で模様が限りなく細かくなるのを止める分（見た目）
   vec2 q = d.xz / (d.y + 0.07);
   float cloud = texture2D(tWaves, q * vec2(0.040, 0.075) + 0.13).b * 0.65
     + texture2D(tWaves, q.yx * vec2(0.17, 0.11) + 0.4).b * 0.35;
   return 1.0 + 1.2 * (cloud - 0.5) * smoothstep(0.0, 0.06, d.y) * smoothstep(0.75, 0.1, d.y);
+#endif
 }
 
 /** 岸より奥の地面。低い目の高さでは建物の足元に隠れ、上から見ると通りの灯の並びが見える。share は街の灯の割合 */
 vec3 landAt(vec2 p, vec3 haze, float share, vec2 dx, vec2 dy) {
   // 人家の無い岬は、林で少し暗い
   vec3 ground = vec3(0.0035, 0.0036, 0.0042) * (0.5 + 0.5 * share) + haze * 0.05;
+#ifdef LITE
+  return ground + vec3(0.0043, 0.0033, 0.0023) * uTownLight * share; // 灯の画像の平均の明るさ
+#else
   if (share < 0.01) return ground;
   // 向きの違う 2 枚を街区ごとに選び、通りの列が地平まで一直線に続かないようにする。
   // 選ぶ形と街の濃淡には、波の画像のゆるい濃淡（B）を大きく引き伸ばして使う
@@ -79,6 +100,7 @@ vec3 landAt(vec2 p, vec3 haze, float share, vec2 dx, vec2 dy) {
   );
   float dense = smoothstep(0.3, 0.7, area.y);
   return ground + lamps * uTownLight * share * (0.25 + 0.75 * dense);
+#endif
 }
 
 vec3 seaAt(vec3 d) {
@@ -104,6 +126,11 @@ vec3 seaAt(vec3 d) {
   }
 
   // 波の傾き。1 画素より細かくなった波は傾きとして描かず、傾きのばらつき（粗さ）へ回す
+#ifdef LITE
+  float rough = roughness(vec3(0.0));
+  const vec2 slope = vec2(0.0);
+  const vec3 n = vec3(0.0, 1.0, 0.0);
+#else
   vec3 keep = waveKeep(foot);
   float rough = roughness(keep);
   vec2 slope = vec2(0.0);
@@ -117,6 +144,7 @@ vec3 seaAt(vec3 d) {
     slope *= 0.5 + 1.1 * smoothstep(0.3, 0.7, gust);
   }
   vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+#endif
   // フレネル（Schlick の近似、水の正面の反射率 0.02）。浅い角度ではこちらを向いた波の面だけが見えるので、粗さの分だけ立てる
   float facing = max(dot(n, -d), 0.0);
   facing = sqrt(facing * facing + 1.6 * rough);
@@ -128,7 +156,9 @@ vec3 seaAt(vec3 d) {
   // 地平の色がそのまま点々と出ないよう、反射の仰角を視線の俯角の 0.6 倍より下げない（平らな面の角度は変えない）
   r.y = sqrt(r.y * r.y + down * down) - 0.4142 * down;
   vec3 light = skyAt(vec3(r.x, sqrt(r.y * r.y + 3.0 * rough), r.z));
+  vec3 lifted = vec3(0.0);
 
+#ifndef LITE
   if (uMirror > 0.0) {
     // 傾いた面で反射した先を灯の辺りまで伸ばし、海面で折り返して、画面のどこに当たるかを求める
     float reach = max(-dot(p, ahead), 200.0);
@@ -137,10 +167,13 @@ vec3 seaAt(vec3 d) {
     vec2 ndc = (vec2(projectionMatrix[0][0], projectionMatrix[1][1]) * v.xy + projectionMatrix[2].xy * v.z) / max(-v.z, 1e-3);
     vec4 lamps = texture2D(tMirror, vec2(ndc.x / uFrame.x * 0.5 + 0.5, (ndc.y - uFrame.y) / (uFrame.z - uFrame.y)));
     light = light * (1.0 - min(lamps.a, 1.0)) + lamps.rgb * uMirror;
+    // 真上から見ると反射率は 0.02 しかなく、編隊の映り込みがほとんど消える。灯の映り込みだけ、0.07 より下げない（見た目）
+    lifted = lamps.rgb * uMirror * max(0.07 - fresnel, 0.0);
   }
+#endif
 
   // 水の中から返る光（深い所の色）。映り込みの無い分だけ見える
-  vec3 sea = mix(vec3(0.0013, 0.0023, 0.0035), light, fresnel);
+  vec3 sea = mix(vec3(0.0013, 0.0023, 0.0035), light, fresnel) + lifted;
 
   // 機体群全体の照り返し：広い光源として、編隊の下から手前へ淡く広がる。1 機ずつの映り込みがある間は弱くする
   vec3 toShow = SHOW - vec3(p.x, 0.0, p.y);
@@ -151,14 +184,20 @@ vec3 seaAt(vec3 d) {
   vec2 lobe = 2.0 * (rough + vec2(0.05, 0.012));
   z = vec2(dot(z, vec2(-ahead.y, ahead.x)), dot(z, ahead));
   z *= z;
-  sea += uGlow * (fresnel * mix(0.25, 0.06, uMirror) * exp(-z.x / lobe.x - z.y / lobe.y) + 0.010 * 3600.0 / near2);
+  // 編隊に照らされた水の色。編隊のほうへ傾いた波の面を明るくして、上から見ても海面だと分かるようにする（見た目）
+  float lit = 0.014 * 3600.0 / near2 * max(1.0 + 10.0 * dot(slope, toShow.xz) / sqrt(near2), 0.0);
+  sea += uGlow * (fresnel * mix(0.25, 0.06, uMirror) * exp(-z.x / lobe.x - z.y / lobe.y) + lit);
 
   return mix(haze, sea, air);
 }
 
 void main() {
   vec3 d = normalize(vRay);
-  vec3 c = d.y > 0.0 ? skyAt(d) * cloudsAt(d) : seaAt(d);
+#ifdef SKY
+  vec3 c = skyAt(d) * cloudsAt(d);
+#else
+  vec3 c = seaAt(d);
+#endif
   // もやに散った機体群の光。編隊の中心と視線の離れが小さいほど明るい
   vec3 to = SHOW - cameraPosition;
   float t = max(dot(to, d), 0.0);
@@ -177,8 +216,10 @@ export function createBackdrop(o: {
   shared: SharedUniforms;
 }) {
   const geometry = new THREE.BufferGeometry();
-  const corners = new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]);
+  // x は水平線に沿う向き、y は 0 が水平線・1 が画面の外
+  const corners = new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]);
   geometry.setAttribute('position', new THREE.BufferAttribute(corners, 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
   geometry.boundingSphere = new THREE.Sphere();
   const uniforms = {
     ...o.shared,
@@ -191,22 +232,41 @@ export function createBackdrop(o: {
     uTownLight: { value: 1 },
     uGlow: { value: new THREE.Vector3() },
   };
-  const material = new THREE.ShaderMaterial({
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
-    uniforms,
-    extensions: { shaderTextureLOD: true },
-    depthTest: false,
-    depthWrite: false,
-  });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
+  const part = (defines: Record<string, string>) => {
+    const material = new THREE.ShaderMaterial({
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      uniforms,
+      defines,
+      extensions: { shaderTextureLOD: true },
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    return { mesh, material };
+  };
+  // 海を先に描く。映り込みの絵は海の直前に別の描画先へ描くので、本体を描いている途中で描画先を行き来しなくて済む
+  const sea = part({});
+  const sky = part({ SKY: '' });
+  sea.mesh.add(sky.mesh);
+  const materials = [sea.material, sky.material];
   return {
-    mesh,
+    mesh: sea.mesh,
     uniforms,
+    /** 波・雲・映り込みを、計算ごと外す（true）か戻す（false） */
+    setLite(on: boolean) {
+      for (const m of materials) {
+        if ('LITE' in m.defines === on) continue;
+        if (on) m.defines.LITE = '';
+        else delete m.defines.LITE;
+        m.needsUpdate = true;
+      }
+    },
     dispose() {
       geometry.dispose();
-      material.dispose();
+      for (const m of materials) m.dispose();
     },
   };
 }

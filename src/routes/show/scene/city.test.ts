@@ -28,14 +28,30 @@ describe('makeCity', () => {
     for (const b of buildings) expect(radius(b)).toBeGreaterThan(shoreRadius(azimuth(b)));
   });
 
+  const top = (from: number, to: number) =>
+    Math.max(
+      ...buildings.filter((b) => azimuth(b) >= from && azimuth(b) < to).map((b) => b.y + b.h)
+    );
+
   it('has a skyline with towers and gaps', () => {
-    const top = (from: number, to: number) =>
-      Math.max(
-        ...buildings.filter((b) => azimuth(b) >= from && azimuth(b) < to).map((b) => b.y + b.h)
-      );
-    expect(top(-20, -10)).toBeGreaterThan(120);
-    expect(top(13, 23)).toBeGreaterThan(80);
-    expect(top(26, 30)).toBeLessThan(60);
+    expect(top(-31, -19)).toBeGreaterThan(120);
+    expect(top(17, 27)).toBeGreaterThan(80);
+    expect(top(38, 42)).toBeLessThan(60);
+  });
+
+  it('keeps towers out of the sky behind the formation', () => {
+    // 編隊の下の端は、観客席から見て 60m の建物の屋根より上にある
+    expect(top(-15, 12)).toBeLessThan(60);
+  });
+
+  it('has bright, low buildings along the shore for the streaks on the water to come from', () => {
+    const halls = buildings.filter(
+      (b) => b.glow > 1.5 && radius(b) < shoreRadius(azimuth(b)) + 40 && b.y + b.h < 20
+    );
+    expect(halls.length).toBeGreaterThan(10);
+    for (const from of [-40, -15, 10, 35]) {
+      expect(halls.some((b) => azimuth(b) >= from && azimuth(b) < from + 25)).toBe(true);
+    }
   });
 
   it('puts red lights on tall buildings', () => {
@@ -60,6 +76,21 @@ describe('makeCity', () => {
       // 地面から桁の上まで積み上がっている
       expect(Math.min(...blocks.map((b) => b.y))).toBe(0);
       expect(Math.max(...blocks.map((b) => b.y + b.h))).toBeGreaterThan(deck.y + deck.h);
+    }
+  });
+
+  it('shows the two legs of each bridge tower side by side from the audience', () => {
+    const legs = city.boxes.filter((b) => b.panel === null && b.y === BRIDGE.deck - 2);
+    expect(legs).toHaveLength(4);
+    // 観客席は、演目ごとの正面 0〜16 度の左右 25 度
+    for (const seat of [-25, 0, 16, 41]) {
+      const eye = polar(180 - seat, 320);
+      const angle = (p: { x: number; z: number }) => Math.atan2(p.x - eye.x, eye.z - p.z);
+      for (const [one, other] of [legs.slice(0, 2), legs.slice(2)]) {
+        const far = Math.hypot(one!.x - eye.x, one!.z - eye.z);
+        // 柱の中心どうしが、柱の太さの 1.5 倍より離れて見える
+        expect(Math.abs(angle(one!) - angle(other!)) * far).toBeGreaterThan(1.5 * one!.w);
+      }
     }
   });
 

@@ -20,15 +20,17 @@ describe('screenValue', () => {
     expect(screenValue(-1)).toBe(0);
   });
 
-  it('uses the same numbers as the shader', () => {
+  it('stays within half a step (1/255) of the lighter formula in the shader', () => {
     // シェーダーに書いてある数を、出てくる順に読む。片方だけを変えるとここで分かる
     const n = TO_SCREEN.match(/\d+\.\d+/g)!.map(Number);
-    const [knee, room, fall] = [n[1]!, n[4]!, n[6]!];
-    const [slope, gain, gamma, lift, toe] = [n[7]!, n[8]!, n[10]!, n[11]!, n[12]!];
-    for (const light of [0.001, 0.02, 0.5, 0.7, 1, 2.5]) {
-      const v = Math.min(light, knee) + room * (1 - Math.exp(-Math.max(light - knee, 0) / fall));
-      const out = v < toe ? v * slope : gain * v ** (1 / gamma) - lift;
-      expect(screenValue(light), String(light)).toBeCloseTo(out, 9);
+    const [knee, fall, half, room] = [n[1]!, n[3]!, n[5]!, n[7]!];
+    const [slope, k1, k2, k3, k4, toe] = [n[9]!, n[10]!, n[11]!, n[12]!, n[13]!, n[14]!];
+    for (let light = 0; light < 4; light = light * 1.03 + 0.0002) {
+      const t = Math.max(light - knee, 0) / fall;
+      const v = Math.min(light, knee) + room - room / (1 + t + half * t * t) ** 4;
+      const roots = k1 * v ** 0.5 + k2 * v ** 0.25 - k3 * v ** 0.125 + k4;
+      const out = v < toe ? v * slope : roots;
+      expect(Math.abs(screenValue(light) - out) * 255, String(light)).toBeLessThan(0.5);
     }
   });
 });

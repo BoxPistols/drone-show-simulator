@@ -17,8 +17,15 @@ interface MeshArrays {
   tone: Float32Array;
   /** 船の航路の番号 */
   route: Float32Array;
+  /** 輪郭になり得る縁の印。隣の壁の向き（x, z）、角の左右（左 -1・右 1・無し 0）、上下の縁の種類（EDGE） */
+  edge: Float32Array;
   index: Uint32Array;
 }
+
+/** 上下の縁の種類。roof = 低い視点のときだけ輪郭になる屋上、top = いつも輪郭になる上端、base = 宙に浮いた下端 */
+const EDGE = { none: 0, roof: 1, top: 2, base: -1 } as const;
+type Corner = readonly [facingX: number, facingZ: number, side: number, kind: number];
+const NO_EDGE: Corner = [0, 0, 0, EDGE.none];
 
 /** 面の向きごとの明るさ。観客席を向く面を基準に、側面と屋上を暗くして箱の角を見せる（見た目） */
 const SIDE_SHADE = [1, 0.62, 0.8, 0.5] as const;
@@ -29,6 +36,7 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
   const facade: number[] = [];
   const tone: number[] = [];
   const route: number[] = [];
+  const edge: number[] = [];
   const index: number[] = [];
   const rand = prng(77);
 
@@ -36,7 +44,8 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
   const quad = (
     corners: readonly (readonly [x: number, y: number, z: number, u: number, v: number])[],
     b: Pick<Box, 'glow' | 'emit' | 'fade' | 'wall' | 'route'>,
-    shade: number
+    shade: number,
+    edges: readonly Corner[]
   ) => {
     const base = position.length / 3;
     for (const [i, [x, y, z, u, v]] of corners.entries()) {
@@ -45,6 +54,7 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
       facade.push(u, v, b.glow, y);
       tone.push(b.emit[0] * lit, b.emit[1] * lit, b.emit[2] * lit, b.wall * shade);
       route.push(b.route);
+      edge.push(...edges[i]!);
     }
     index.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
@@ -59,9 +69,18 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
     };
     // 手前（+z）から反時計回り。原点から見て正面になる面が SIDE_SHADE の先頭に来るよう、街の側の yaw と揃えてある
     const ring = [corner(-1, 1), corner(1, 1), corner(1, -1), corner(-1, -1)];
+    /** ring の順の、壁の外向き */
+    const out = [
+      [sin, cos],
+      [cos, -sin],
+      [-sin, -cos],
+      [-cos, sin],
+    ] as const;
+    const low = b.floating ? EDGE.base : EDGE.none;
     const floor = Math.floor(rand() * PANEL_FLOORS);
     const top = b.y + b.h;
     for (let i = 0; i < 4; i++) {
+      const [left, right] = [out[(i + 3) % 4]!, out[(i + 1) % 4]!];
       const [x0, z0] = ring[i]!;
       const [x1, z1] = ring[(i + 1) % 4]!;
       const columns = Math.max(1, Math.round((i % 2 === 0 ? b.w : b.d) / COLUMN_M));
@@ -79,13 +98,20 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
           [x0, top, z0, u0, v1],
         ],
         b.panel === null ? { ...b, glow: 0 } : b,
-        SIDE_SHADE[i]!
+        SIDE_SHADE[i]!,
+        [
+          [...left, -1, low],
+          [...right, 1, low],
+          [...right, 1, EDGE.roof],
+          [...left, -1, EDGE.roof],
+        ]
       );
     }
     quad(
       ring.map(([x, z]) => [x, top, z, 0, 0] as const),
       { ...b, glow: 0, emit: dimmed(b.emit, b.fade ?? 1), fade: 1 },
-      ROOF_SHADE
+      ROOF_SHADE,
+      [NO_EDGE, NO_EDGE, NO_EDGE, NO_EDGE]
     );
   };
 
@@ -103,7 +129,8 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
           [a.x, h0, a.z, 0, 0],
         ],
         { glow: 0, emit: [0, 0, 0], wall: r.wall, route: 0 },
-        1
+        1,
+        [NO_EDGE, NO_EDGE, [0, 0, 0, EDGE.top], [0, 0, 0, EDGE.top]]
       );
     }
   };
@@ -124,6 +151,7 @@ export function buildMesh(city: Pick<City, 'boxes' | 'ridges'>): MeshArrays {
     facade: new Float32Array(facade),
     tone: new Float32Array(tone),
     route: new Float32Array(route),
+    edge: new Float32Array(edge),
     index: new Uint32Array(index),
   };
 }

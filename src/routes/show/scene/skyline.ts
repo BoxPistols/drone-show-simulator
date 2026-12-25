@@ -6,14 +6,20 @@ import { HAZE_M, SHIP_DRIFT, SKY_LOOKUP } from './optics';
 import type { SharedUniforms } from './reflections';
 import type { StarField } from './stars';
 
+/** 輪郭を画面で外へ広げる幅（画素）。ここから内へ、この 2 倍の幅でなじませる。0.5 なら画素 1 つ分（0.7 は見た目） */
+const RIM = '0.7';
+
 const MESH_VERTEX = /* glsl */ `
 attribute vec4 aFacade; // 窓の画像の横・縦、窓明かりの強さ、高さ m
 attribute vec4 aTone; // 壁が出す光、壁が空の光を返す割合
 attribute float aRoute;
+attribute vec4 aEdge; // 隣の壁の向き（x, z）、角の左右、上下の縁の種類（cityMesh.ts の EDGE）
 uniform vec3 uAmbient; // 壁に届く空の光
+uniform float uPixel; // 1 画素が見込む角度（ラジアン）
 varying vec2 vUv;
 varying vec3 vBase;
 varying vec2 vLit;
+varying vec4 vRim; // 左・右・上・下の輪郭で 0、反対の端で 1。輪郭でない側は全部 1
 ${SKY_LOOKUP}
 ${SHIP_DRIFT}
 void main() {
@@ -27,6 +33,14 @@ void main() {
   vLit = vec2(aFacade.z * air, aFacade.w);
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
   gl_Position.z = 0.0; // 深度は使わない。カメラの far より遠くても切れない
+
+  // 縦の角は、隣の壁が裏を向いていれば輪郭になる。屋上の縁は、屋上が見えない低い視点のときだけ輪郭になる
+  bool side = dot(aEdge.xy, cameraPosition.xz - at.xz) < 0.0;
+  bool top = aEdge.w > 1.5 || (aEdge.w > 0.5 && cameraPosition.y < at.y);
+  bool base = aEdge.w < -0.5;
+  vRim = vec4(side && aEdge.z < 0.0 ? 0.0 : 1.0, side && aEdge.z > 0.0 ? 0.0 : 1.0, top ? 0.0 : 1.0, base ? 0.0 : 1.0);
+  vec2 away = vec2(side ? aEdge.z : 0.0, top ? 1.0 : base ? -1.0 : 0.0);
+  gl_Position.xy += away * ${RIM} * uPixel * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) * gl_Position.w;
 }
 `;
 
@@ -36,13 +50,17 @@ uniform float uWindows; // 窓明かりの明るさ
 varying vec2 vUv;
 varying vec3 vBase;
 varying vec2 vLit;
+varying vec4 vRim;
 ${TO_SCREEN}
 ${DITHER}
 void main() {
-  vec3 c = vBase + texture2D(tFacade, vUv).rgb * vLit.x * uWindows;
-  // 通りの灯が、壁の下のほうだけを照らす
-  c += vec3(0.05, 0.034, 0.018) * exp(-vLit.y / 7.0) * min(vLit.x * 4.0, 1.0);
-  gl_FragColor = vec4(toScreen(c) + dither(), 1.0);
+  vec3 street = vec3(0.30, 0.195, 0.10) * exp(-vLit.y / 4.0) + vec3(0.028, 0.02, 0.012) * exp(-vLit.y / 30.0);
+  // 窓明かりと、通りの灯が壁の下のほうを照らす分（色と、弱まる高さ m は見た目）
+  vec3 c = vBase + (texture2D(tFacade, vUv).rgb * vLit.x + street * min(vLit.x * 2.0, 1.0)) * uWindows;
+  // 輪郭をなじませる。描画の設定の antialias は、画面全体の画素を増やすので使わない。ここは輪郭の 1 画素だけで済む
+  vec4 rim = vRim / max(fwidth(vRim), 1e-5);
+  float cover = min(min(rim.x, rim.y), min(rim.z, rim.w)) / (2.0 * ${RIM});
+  gl_FragColor = vec4(toScreen(c) + dither(), min(cover, 1.0));
 }
 `;
 
@@ -53,6 +71,7 @@ uniform float uMaxSize; // 大きさの上限（画素）
 uniform float uPixel; // 1 画素が見込む角度（ラジアン）
 uniform float uBlink; // 1 なら明滅する。0 なら点きっぱなし
 varying vec3 vLight;
+varying float vReach; // 点の半径 ÷ 芯の標準偏差
 ${SHIP_DRIFT}
 void main() {
   vec3 at = position;
@@ -60,16 +79,31 @@ void main() {
   at.xz += drift.xy;
   float far = distance(at, cameraPosition);
   float px = aLamp.x / (uPixel * far);
-  float size = clamp(px, 2.0, uMaxSize);
+  // 光の形は正規分布。標準偏差が 0.65 画素より細いと、動いたときに画素の間で明るさが揺れてちらつく
+  float core = max(0.35 * px, 0.65);
+  float size = clamp(6.0 * core, 4.0, uMaxSize);
+  vReach = 0.5 * size / core;
   // 航空障害灯と灯浮標：3 秒でゆっくり明滅する
   float wave = 0.5 + 0.5 * sin(6.2831853 * (uTime / 3.0 + aLamp.y));
   float blink = aLamp.y > 0.0 ? mix(1.0, 0.06 + 0.94 * wave * wave, uBlink) : 1.0;
-  // 2 画素より小さい灯は、広げた分だけ暗くする（遠い灯が実際より明るく見えるのと、動いたときのちらつきを防ぐ）
-  float thin = min(1.0, px / size);
+  // 細い灯は、広げた面積の分だけ暗くする（直径 px の円と、標準偏差 core の正規分布の、光の合計が同じになる）
+  float thin = min(1.0, px * px / (8.0 * core * core));
   vLight = aColor * blink * thin * drift.z * exp(-far / ${HAZE_M.toFixed(1)});
   gl_PointSize = size;
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
   gl_Position.z = 0.0;
+}
+`;
+
+const LIGHT_FRAGMENT = /* glsl */ `
+varying vec3 vLight;
+varying float vReach;
+${TO_SCREEN}
+void main() {
+  float r = length(gl_PointCoord - 0.5) * 2.0;
+  float k = r * vReach;
+  // 端で必ず 0 にして、四角い縁を出さない
+  gl_FragColor = vec4(toScreen(vLight * exp(-0.5 * k * k) * (1.0 - r * r) * step(r, 1.0)), 0.0);
 }
 `;
 
@@ -96,7 +130,7 @@ void main() {
 }
 `;
 
-const POINT_FRAGMENT = /* glsl */ `
+const STAR_FRAGMENT = /* glsl */ `
 varying vec3 vLight;
 ${TO_SCREEN}
 void main() {
@@ -136,6 +170,7 @@ export function createSkyline(o: { city: City; facade: THREE.Texture; shared: Sh
     aFacade: [arrays.facade, 4],
     aTone: [arrays.tone, 4],
     aRoute: [arrays.route, 1],
+    aEdge: [arrays.edge, 4],
   });
   geometry.setIndex(new THREE.BufferAttribute(arrays.index, 1));
   const uniforms = {
@@ -150,6 +185,12 @@ export function createSkyline(o: { city: City; facade: THREE.Texture; shared: Sh
     uniforms,
     depthTest: false,
     depthWrite: false,
+    // 輪郭の 1 画素を、後ろに塗ってある物となじませる。canvas の透明度は変えない
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.SrcAlphaFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
   });
   const lampGeometry = geometryOf({
     position: [lights.flatMap((l) => [l.x, l.y, l.z]), 3],
@@ -159,7 +200,7 @@ export function createSkyline(o: { city: City; facade: THREE.Texture; shared: Sh
   const lampUniforms = { ...o.shared, uMaxSize: { value: 24 } };
   const lampMaterial = new THREE.ShaderMaterial({
     vertexShader: LIGHT_VERTEX,
-    fragmentShader: POINT_FRAGMENT,
+    fragmentShader: LIGHT_FRAGMENT,
     uniforms: lampUniforms,
     depthTest: false,
     depthWrite: false,
@@ -184,7 +225,7 @@ export function createStarLayer(o: { field: StarField; shared: SharedUniforms; t
   const geometry = geometryOf({ position: [o.field.directions, 3], aColor: [o.field.colors, 3] });
   const material = new THREE.ShaderMaterial({
     vertexShader: STAR_VERTEX,
-    fragmentShader: POINT_FRAGMENT,
+    fragmentShader: STAR_FRAGMENT,
     uniforms: { ...o.shared, uTwinkle: { value: o.twinkle ? 1 : 0 } },
     depthTest: false,
     depthWrite: false,

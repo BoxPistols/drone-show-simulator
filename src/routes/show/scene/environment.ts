@@ -55,9 +55,9 @@ const MIRROR_FINE = 8;
 
 /** 空ごとの、窓明かり・街の灯の筋・陸の灯の強さ（見た目）。薄明では点いている窓がまだ少ない */
 const TOWN_LIGHT: Readonly<Record<SkyKey, { windows: number; shine: number; ground: number }>> = {
-  night: { windows: 0.5, shine: 1, ground: 0.5 },
-  twilight: { windows: 0.4, shine: 0.8, ground: 0.35 },
-  dawn: { windows: 0.26, shine: 0.6, ground: 0.25 },
+  night: { windows: 0.95, shine: 0.8, ground: 0.5 },
+  twilight: { windows: 0.7, shine: 0.65, ground: 0.35 },
+  dawn: { windows: 0.45, shine: 0.5, ground: 0.25 },
 };
 
 function image(data: Uint8Array<ArrayBuffer>, width: number, height: number, wrap: THREE.Wrapping) {
@@ -101,6 +101,27 @@ function bakeShore() {
     out.set(land, x * 4);
   }
   return out;
+}
+
+/** コンクリートやタイルの壁が返す光の、赤・緑・青の偏り（見た目） */
+const WALL_TINT = [1.08, 1, 0.8] as const;
+
+/** 観客席の側（方位 180 度）を向いた壁が返す、空の光。壁の正面の空ほど強く効く */
+function wallLight(key: SkyKey): THREE.Vector3 {
+  const sum = new THREE.Vector3();
+  let total = 0;
+  for (let high = 5; high < 90; high += 10) {
+    for (let turn = -75; turn <= 75; turn += 30) {
+      const [up, side] = [high, turn].map((v) => Math.cos(THREE.MathUtils.degToRad(v))) as [
+        number,
+        number,
+      ];
+      const share = up * up * side; // 壁の向きとの余弦 × その高さの空の帯の細さ
+      sum.addScaledVector(new THREE.Vector3(...skyColor(key, 180 + turn, high)), share);
+      total += share;
+    }
+  }
+  return sum.multiplyScalar(1 / total).multiply(new THREE.Vector3(...WALL_TINT));
 }
 
 export function createEnvironment(o: {
@@ -150,7 +171,7 @@ export function createEnvironment(o: {
   const group = new THREE.Group();
   group.name = 'environment';
   [backdrop.mesh, stars.points, skyline.mesh, skyline.lamps].forEach((layer, i) => {
-    layer.renderOrder = i - 100;
+    layer.traverse((o) => void (o.renderOrder = i - 100));
     group.add(layer);
   });
 
@@ -171,6 +192,7 @@ export function createEnvironment(o: {
 
   const applyLevel = () => {
     shared.uWaves.value = level.waves;
+    backdrop.setLite(level.waves === 0);
     stars.points.geometry.setDrawRange(0, level.stars);
   };
   applyLevel();
@@ -181,9 +203,7 @@ export function createEnvironment(o: {
     skyline.uniforms.uWindows.value = light.windows;
     reflections.uniforms.uShine.value = light.shine;
     backdrop.uniforms.uTownLight.value = light.ground;
-    // 壁に届く空の光。観客席を向く壁は、街と反対の側の空（仰角 30 度）を受ける
-    const c = skyColor(key, 180, 30);
-    skyline.uniforms.uAmbient.value.set(c[0], c[1], c[2]);
+    skyline.uniforms.uAmbient.value.copy(wallLight(key));
   };
   setSky('night');
 

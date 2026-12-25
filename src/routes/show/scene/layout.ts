@@ -36,6 +36,8 @@ export interface Box {
   fade?: number;
   /** 船の航路の番号（1 から）。0 は動かない */
   route: number;
+  /** 宙に浮いていて、下の縁の向こうに空や海が見えるか（橋の桁と横梁） */
+  floating?: boolean;
 }
 
 /** 遠くの山と岬の輪郭。方位の順に [方位, 高さ m] を並べた帯 */

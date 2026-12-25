@@ -88,6 +88,26 @@ describe('createEnvironment', () => {
     }
   });
 
+  it('blends the outline of the city without making the picture transparent', () => {
+    const [, , skyline] = layers();
+    expect(skyline!.material.blending).toBe(THREE.CustomBlending);
+    expect(skyline!.material.blendSrcAlpha).toBe(THREE.ZeroFactor);
+    expect(skyline!.material.blendDstAlpha).toBe(THREE.OneFactor);
+  });
+
+  it('lights the walls with the sky, more at dawn than at night', () => {
+    const light = (key: 'night' | 'twilight' | 'dawn') => {
+      env.setSky(key);
+      return (uniform('uAmbient').value as THREE.Vector3).length();
+    };
+    const [night, twilight, dawn] = [light('night'), light('twilight'), light('dawn')];
+    expect(night).toBeGreaterThan(0);
+    expect(twilight).toBeGreaterThan(night);
+    expect(dawn).toBeGreaterThan(twilight);
+    // 壁は、機体の光（1）よりずっと暗い
+    expect(dawn).toBeLessThan(0.1);
+  });
+
   it('moves only with the given time', () => {
     env.update(7, camera);
     expect(uniform('uTime').value).toBe(7);

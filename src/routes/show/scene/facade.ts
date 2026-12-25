@@ -45,12 +45,12 @@ export function bakeFacades(): Uint8Array<ArrayBuffer> {
     }
   };
   /** 暗い窓ほど多い明るさの分布 */
-  const dim = (low: number, high: number) => low + (high - low) * rand() ** 2.2;
+  const dim = (low: number, high: number) => low + (high - low) * rand() ** 1.7;
   for (let floor = 0; floor < PANEL_FLOORS; floor++) {
     // 事務所は階ごとに色が揃う。点いている階と、ほとんど消えた階がある
     const officeTone = rand() < 0.62 ? WHITE : rand() < 0.6 ? SOFT : DAY;
-    const officeLight = dim(0.16, 0.7);
-    const busy = rand() < 0.4 ? 0.62 : 0.12;
+    const officeLight = dim(0.24, 0.85);
+    const busy = rand() < 0.5 ? 0.68 : 0.16;
     let lit = false;
     for (let column = 0; column < PANEL_COLUMNS; column++) {
       // 隣と同じ部屋なら、同じように点いているか消えている
@@ -65,8 +65,8 @@ export function bakeFacades(): Uint8Array<ArrayBuffer> {
         paint(PANELS.corridor, column, floor, [1, 1, 2, 2], BULB, dim(0.15, 0.8));
       const tone = rand();
       const home = tone < 0.58 ? BULB : tone < 0.86 ? SOFT : DAY;
-      if (rand() < 0.34) paint(PANELS.home, column, floor, [1, 1, 2, 2], home, dim(0.12, 1));
-      if (rand() < 0.09) paint(PANELS.sparse, column, floor, [1, 1, 2, 2], home, dim(0.2, 1));
+      if (rand() < 0.42) paint(PANELS.home, column, floor, [1, 1, 2, 2], home, dim(0.2, 1));
+      if (rand() < 0.14) paint(PANELS.sparse, column, floor, [1, 1, 2, 2], home, dim(0.25, 1));
     }
   }
   for (let i = 3; i < out.length; i += 4) out[i] = 255;

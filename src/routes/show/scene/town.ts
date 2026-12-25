@@ -6,6 +6,7 @@ import {
   dimmed,
   facing,
   LAMP,
+  mix,
   type Panel,
   PANELS,
   polar,
@@ -17,13 +18,16 @@ import type { Rgb } from './sky';
 
 /** 対岸の街：岸に沿って何列かに並べた建物と、その灯・街灯 */
 
-/** 高い建物のまとまり。中心の方位・幅（度）・最も高い建物の高さ（m）。間は低い街並みで、稜線の切れ目になる */
+/**
+ * 高い建物のまとまり。中心の方位・幅（度）・最も高い建物の高さ（m）。間は低い街並みで、稜線の切れ目になる。
+ * 演目の正面（0〜16 度の観客席）から見て編隊の真後ろになる -15〜12 度は低く抑え、窓明かりと編隊の灯が混ざらないようにする
+ */
 const CLUSTERS = [
-  { az: -34, width: 4, peak: 66 },
-  { az: -14, width: 7, peak: 172 },
-  { az: -2, width: 3.5, peak: 76 },
-  { az: 20, width: 5, peak: 124 },
-  { az: 34, width: 3, peak: 52 },
+  { az: -25, width: 5.5, peak: 168 },
+  { az: -9, width: 4, peak: 34 },
+  { az: 6, width: 3, peak: 26 },
+  { az: 22, width: 5, peak: 124 },
+  { az: 35, width: 3, peak: 52 },
   { az: 49, width: 5.5, peak: 98 },
 ] as const;
 
@@ -49,6 +53,12 @@ const LOW_ROWS = [
   [SHORE.cityRight + 4, SHORE.cityRight + 24, 50],
 ] as const;
 
+/**
+ * 岸に面した、明かりの多い低い建物（店や発着所のつもり）：間隔の下限と幅（度）、岸からの奥行き・横幅の範囲・
+ * 高さの範囲（m）。海に伸びる灯のもとが、岸に見えるようにする
+ */
+const HALLS = { gap: 1.2, spread: 6.5, back: 24, width: [36, 96], height: [8, 13] } as const;
+
 /** 地面の高さ（m）。岸壁の分だけ海面より高い */
 const GROUND = 2;
 /** これより高い建物に赤い灯を付ける（m）。国内の航空障害灯の基準と同じ 60m */
@@ -67,6 +77,11 @@ const LOW_PANELS: Shares<Panel> = [
   [0.42, PANELS.home],
   [0.2, PANELS.corridor],
   [0.38, PANELS.sparse],
+];
+const WASH_COLORS: Shares<Rgb> = [
+  [0.45, LAMP.soft],
+  [0.35, LAMP.cool],
+  [0.2, LAMP.warm],
 ];
 const SIGN_COLORS: Shares<Rgb> = [
   [0.5, LAMP.soft],
@@ -115,8 +130,8 @@ function addRooftops(city: City, roofs: readonly Roof[], rand: () => number): vo
       wall,
       route: 0,
     };
-    // 塔のいくつかは、頂の囲いを淡く照らしている。強さと色は塔ごとに違う
-    const lit = y > 90 && rand() < 0.45 ? 0.02 + 0.045 * rand() : 0;
+    // 塔のいくつかは、頂の囲いを照らしている。強さと色は塔ごとに違う
+    const lit = y > 60 && rand() < 0.5 ? 0.05 + 0.13 * rand() : 0;
     const emit = dimmed(rand() < 0.6 ? LAMP.cool : LAMP.soft, lit);
     city.boxes.push({ ...room, y, w: w * share, d: d * 0.55, h, emit });
     if (y > MAST_HEIGHT) {
@@ -151,7 +166,10 @@ export function addTown(city: City, rand: () => number): void {
         panel: choose(rand(), tower ? TOWER_PANELS : LOW_PANELS),
         glow: tower ? 0.45 + 0.75 * rand() : 0.3 + 0.6 * rand(),
         wall: 0.35 + 0.65 * rand(),
-        emit: DARK,
+        // 塔のいくつかは、壁を下から照らしている。上ほど暗い
+        emit:
+          tower && rand() < 0.4 ? dimmed(choose(rand(), WASH_COLORS), 0.02 + 0.04 * rand()) : DARK,
+        fade: 0.35,
         route: 0,
       };
       // 高い塔の一部は、上の階を細くする
@@ -213,6 +231,31 @@ export function addTown(city: City, rand: () => number): void {
     }
   }
   addRooftops(city, roofs, rand);
+  addHalls(city, rand);
+}
+
+function addHalls(city: City, rand: () => number): void {
+  const { gap, spread, back, width, height } = HALLS;
+  let az = SHORE.cityLeft + 1.5;
+  while (az < SHORE.cityRight) {
+    const w = mix(width[0], width[1], rand());
+    const h = mix(height[0], height[1], rand());
+    city.boxes.push({
+      ...polar(az, shoreRadius(az) + back),
+      y: GROUND,
+      w,
+      d: 20,
+      h,
+      yaw: facing(az),
+      panel: rand() < 0.7 ? PANELS.corridor : PANELS.office,
+      glow: 1.6 + 1.1 * rand(),
+      wall: 0.8,
+      emit: dimmed(choose(rand(), WASH_COLORS), 0.03 + 0.05 * rand()),
+      fade: 0.6,
+      route: 0,
+    });
+    az += arcDegrees(w, 1300) + gap + spread * rand() ** 1.5;
+  }
 }
 
 /** 岸の街灯の並び：左右の端（度）・間隔（m）・明るさ */

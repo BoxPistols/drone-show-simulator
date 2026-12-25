@@ -18,14 +18,14 @@ vec3 skyAt(vec3 d) {
 
 /**
  * 重ねる 3 つの波。画像（waves.ts）1 枚を敷く長さ m と、傾きの標準偏差。
- * CALM は画像に描かない細かい波の傾き。合計の標準偏差 0.037 は、Cox-Munk（1954）の海面の傾きの式で
- * 風がほとんど無いとき（1 方向あたり 0.039）に合わせた
+ * CALM は画像に描かない細かい波の傾き。合計の標準偏差 0.039 は、Cox-Munk（1954）の海面の傾きの式で
+ * 風がほとんど無いときの 1 方向あたりの値に合わせた
  */
 export const WAVE_LAYERS = /* glsl */ `
 uniform float uWaves; // 重ねる波の数。0 なら平らな海
 uniform float uPixel; // 1 画素が見込む角度（ラジアン）
 const vec3 WAVE_SIZE = vec3(31.0, 7.3, 173.0);
-const vec3 WAVE_TILT = vec3(0.019, 0.026, 0.011);
+const vec3 WAVE_TILT = vec3(0.019, 0.026, 0.016);
 const float CALM = 0.014;
 /** 1 画素が奥行きの方向に覆う長さ foot (m) のとき、それぞれの波を絵として描く割合。残りは粗さに回す */
 vec3 waveKeep(float foot) {

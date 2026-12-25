@@ -59,6 +59,39 @@ describe('buildMesh', () => {
     }
   });
 
+  it('knows which upright edges of a wall are the outline of the building', () => {
+    const { position, edge } = buildMesh({ ridges: [], boxes: [box(-1300)] });
+    /** 正面の壁（z がいちばん手前の 4 点）の左右の縁が、目の位置 x から見て輪郭になるか */
+    const outline = (eyeX: number, eyeZ: number) => {
+      const found = { left: false, right: false };
+      for (let i = 0; i < 4; i++) {
+        const [x, z] = [position[i * 3]!, position[i * 3 + 2]!];
+        const [nx, nz, side] = [edge[i * 4]!, edge[i * 4 + 1]!, edge[i * 4 + 2]!];
+        expect(side).toBe(Math.sign(x));
+        if (nx * (eyeX - x) + nz * (eyeZ - z) < 0) found[side < 0 ? 'left' : 'right'] = true;
+      }
+      return found;
+    };
+    expect(outline(0, 320)).toEqual({ left: true, right: true });
+    // 右へ回り込むと右の壁が見えて、角は輪郭でなくなる
+    expect(outline(900, 0)).toEqual({ left: true, right: false });
+  });
+
+  it('tells the edges against the sky or the water from the ones against the ground', () => {
+    const kinds = (boxes: Box[], y: number) => {
+      const { position, edge } = buildMesh({ ridges: [], boxes });
+      // 最後の 4 点は屋上の面
+      const walls = position.length / 3 - 4;
+      return Array.from({ length: walls }, (_, i) => i)
+        .filter((i) => position[i * 3 + 1] === y)
+        .map((i) => edge[i * 4 + 3]);
+    };
+    const [ground, deck] = [box(-1300), box(-1300, { y: 40, h: 5, floating: true })];
+    expect(new Set(kinds([ground], 60))).toEqual(new Set([1]));
+    expect(new Set(kinds([ground], 0))).toEqual(new Set([0]));
+    expect(new Set(kinds([deck], 40))).toEqual(new Set([-1]));
+  });
+
   it('keeps the windows of a wall inside one kind of panel', () => {
     const { facade } = buildMesh(makeCity());
     for (let i = 0; i < facade.length; i += 16) {
