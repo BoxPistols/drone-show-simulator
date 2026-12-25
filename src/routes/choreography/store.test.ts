@@ -21,6 +21,7 @@ function withFresh(): ChoreographyState {
       makeEditable({ id: 'helix', jp: 'b', en: 'B', desc: '', dur: 20, color: '#000' }, 'b'),
       makeEditable({ id: 'torus', jp: 'c', en: 'C', desc: '', dur: 30, color: '#000' }, 'c'),
     ],
+    bpm: 120,
     past: [],
     future: [],
   };
@@ -42,6 +43,34 @@ describe('choreography store / reducer', () => {
     const state = withFresh();
     const next = reducer(state, { type: 'setDur', index: 0, dur: -3 });
     expect(next.formations[0]?.dur).toBe(5);
+  });
+
+  it('setDur は 120 秒を上限にする', () => {
+    const next = reducer(withFresh(), { type: 'setDur', index: 0, dur: 9999 });
+    expect(next.formations[0]?.dur).toBe(120);
+  });
+
+  it('record を付けた変更だけを「元に戻す」に積む（つまみを動かす間の 1 回目）', () => {
+    let s = withFresh();
+    s = reducer(s, { type: 'patch', index: 0, patch: { altitude: 70 }, record: true });
+    s = reducer(s, { type: 'patch', index: 0, patch: { altitude: 80 } });
+    s = reducer(s, { type: 'patch', index: 0, patch: { altitude: 90 }, record: false });
+    expect(s.past).toHaveLength(1);
+    expect(reducer(s, { type: 'undo' }).formations[0]?.altitude).toBe(60);
+    s = reducer(s, { type: 'setDur', index: 0, dur: 25, record: true });
+    expect(s.past).toHaveLength(2);
+  });
+
+  it('BPM も演目と一緒に元へ戻る', () => {
+    let s = withFresh();
+    s = reducer(s, { type: 'setBpm', bpm: 90, record: true });
+    s = reducer(s, { type: 'replace', formations: [baseFormation], bpm: 140 });
+    expect(s.bpm).toBe(140);
+    s = reducer(s, { type: 'undo' });
+    expect([s.bpm, s.formations.length]).toEqual([90, 3]);
+    s = reducer(s, { type: 'undo' });
+    expect(s.bpm).toBe(120);
+    expect(reducer(s, { type: 'redo' }).bpm).toBe(90);
   });
 
   it('move swaps adjacent formations and snapshots history', () => {
@@ -80,6 +109,7 @@ describe('choreography store / reducer', () => {
   it('delete refuses when only one formation remains', () => {
     const single: ChoreographyState = {
       formations: [baseFormation],
+      bpm: 120,
       past: [],
       future: [],
     };

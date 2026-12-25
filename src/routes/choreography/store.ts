@@ -1,12 +1,11 @@
-import type { EditableFormation, EasingName, FormationId, PaletteKey } from '~/types/formations';
+import type { EditableFormation, FormationId } from '~/types/formations';
 import { FORMATIONS } from '~/lib/formations';
+import { clamp, DEFAULT_BPM, LIMITS } from './limits';
 
+/** 元に戻せる回数 */
 export const HISTORY_LIMIT = 50;
 
-/**
- * Build a fresh EditableFormation from a base shape definition.
- * Used for the initial programme + the "+ formation" picker.
- */
+/** 形の定義から、編集できる演目を作る（最初の 9 演目と「追加」で使う） */
 export function makeEditable(
   base: { id: FormationId; jp: string; en: string; desc: string; dur: number; color: string },
   uid: string
@@ -41,34 +40,42 @@ export function initialFormations(): EditableFormation[] {
   return FORMATIONS.map((f, i) => makeEditable(f, `init-${String(i)}-${f.id}`));
 }
 
-export interface ChoreographyState {
+/** 保存と「元に戻す」の対象になる中身 */
+export interface Programme {
   formations: EditableFormation[];
-  past: EditableFormation[][];
-  future: EditableFormation[][];
+  /** 曲の速さ（1 分あたりの拍） */
+  bpm: number;
+}
+
+export interface ChoreographyState extends Programme {
+  past: Programme[];
+  future: Programme[];
 }
 
 export function initialState(): ChoreographyState {
-  return { formations: initialFormations(), past: [], future: [] };
+  return { formations: initialFormations(), bpm: DEFAULT_BPM, past: [], future: [] };
 }
 
+/**
+ * record を付けた変更だけ、直前の状態を「元に戻す」に積む。
+ * つまみを動かしている間は毎回積まず、動かし始めの 1 回だけ付ける
+ */
 export type ChoreoAction =
-  | { type: 'replace'; formations: EditableFormation[] }
-  | { type: 'patch'; index: number; patch: Partial<EditableFormation> }
+  | { type: 'replace'; formations: EditableFormation[]; bpm?: number }
+  | { type: 'patch'; index: number; patch: Partial<EditableFormation>; record?: boolean }
   | { type: 'move'; index: number; dir: -1 | 1 }
   | { type: 'insertAfter'; index: number; formation: EditableFormation }
   | { type: 'duplicate'; index: number; uid: string }
   | { type: 'delete'; index: number }
-  | { type: 'setDur'; index: number; dur: number }
+  | { type: 'setDur'; index: number; dur: number; record?: boolean }
+  | { type: 'setBpm'; bpm: number; record?: boolean }
   | { type: 'undo' }
   | { type: 'redo' };
 
-const HISTORYLESS = new Set<ChoreoAction['type']>(['patch', 'setDur', 'undo', 'redo']);
+const snapshot = ({ formations, bpm }: Programme): Programme => ({ formations, bpm });
 
 function pushHistory(state: ChoreographyState): Pick<ChoreographyState, 'past' | 'future'> {
-  return {
-    past: [...state.past, state.formations].slice(-HISTORY_LIMIT),
-    future: [],
-  };
+  return { past: [...state.past, snapshot(state)].slice(-HISTORY_LIMIT), future: [] };
 }
 
 export function reducer(state: ChoreographyState, action: ChoreoAction): ChoreographyState {
@@ -76,13 +83,14 @@ export function reducer(state: ChoreographyState, action: ChoreoAction): Choreog
     case 'replace': {
       return {
         formations: action.formations,
-        past: [...state.past, state.formations].slice(-HISTORY_LIMIT),
-        future: [],
+        bpm: action.bpm ?? state.bpm,
+        ...pushHistory(state),
       };
     }
     case 'patch': {
       return {
         ...state,
+        ...(action.record ? pushHistory(state) : {}),
         formations: state.formations.map((f, i) =>
           i === action.index ? { ...f, ...action.patch } : f
         ),
@@ -91,10 +99,14 @@ export function reducer(state: ChoreographyState, action: ChoreoAction): Choreog
     case 'setDur': {
       return {
         ...state,
+        ...(action.record ? pushHistory(state) : {}),
         formations: state.formations.map((f, i) =>
-          i === action.index ? { ...f, dur: Math.max(5, action.dur) } : f
+          i === action.index ? { ...f, dur: clamp(action.dur, LIMITS.dur.min, LIMITS.dur.max) } : f
         ),
       };
+    }
+    case 'setBpm': {
+      return { ...state, ...(action.record ? pushHistory(state) : {}), bpm: action.bpm };
     }
     case 'move': {
       const to = action.index + action.dir;
@@ -122,27 +134,27 @@ export function reducer(state: ChoreographyState, action: ChoreoAction): Choreog
       return { ...state, formations: next, ...pushHistory(state) };
     }
     case 'undo': {
-      if (state.past.length === 0) return state;
-      const prev = state.past[state.past.length - 1]!;
+      const prev = state.past[state.past.length - 1];
+      if (!prev) return state;
       return {
-        formations: prev,
+        ...prev,
         past: state.past.slice(0, -1),
-        future: [state.formations, ...state.future].slice(0, HISTORY_LIMIT),
+        future: [snapshot(state), ...state.future].slice(0, HISTORY_LIMIT),
       };
     }
     case 'redo': {
-      if (state.future.length === 0) return state;
-      const next = state.future[0]!;
+      const next = state.future[0];
+      if (!next) return state;
       return {
-        formations: next,
-        past: [...state.past, state.formations].slice(-HISTORY_LIMIT),
+        ...next,
+        past: [...state.past, snapshot(state)].slice(-HISTORY_LIMIT),
         future: state.future.slice(1),
       };
     }
   }
 }
 
-/** Helper: cumulative start times for a formation list. */
+/** 演目ごとの開始時刻（秒） */
 export function startTimes(formations: readonly EditableFormation[]): number[] {
   let cum = 0;
   return formations.map((f) => {
@@ -155,7 +167,3 @@ export function startTimes(formations: readonly EditableFormation[]): number[] {
 export function totalDuration(formations: readonly EditableFormation[]): number {
   return formations.reduce((s, f) => s + f.dur, 0);
 }
-
-export type { EditableFormation, EasingName, PaletteKey };
-
-export const _internal = { HISTORYLESS };

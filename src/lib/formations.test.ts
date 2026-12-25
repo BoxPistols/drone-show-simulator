@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { PALETTE_KEYS, THEME_PALETTE_KEYS } from '~/types/formations';
+import { hexToLinear } from './colorRamp';
 import {
   DRONE_COUNT,
   FLEET,
@@ -7,9 +9,10 @@ import {
   SKIES,
   TOTAL_TIME,
   findFormation,
+  formationColors,
   isFormationId,
 } from './formations';
-import { MIN_SEPARATION_M, fBear } from './shapes';
+import { BEAR, CENTER_Y, DNA, HEART, MIN_SEPARATION_M, bearPart, fBear } from './shapes';
 
 describe('FORMATIONS', () => {
   it('exposes the canonical 660-drone count', () => {
@@ -68,6 +71,122 @@ describe('FORMATIONS', () => {
       }
     }
   });
+
+  it('どの機体も海面から 4.9m 以上、上端は 140m まで', () => {
+    for (const f of FORMATIONS) {
+      const ys = Array.from({ length: DRONE_COUNT }, (_, i) => f.targets[i * 3 + 1]!);
+      expect(Math.min(...ys)).toBeGreaterThan(4.9);
+      expect(Math.max(...ys)).toBeLessThan(140);
+    }
+  });
+
+  it('二重螺旋は 22 機ごとに 1 段で、そのうち 6 機がラング', () => {
+    const { targets } = findFormation('dna')!;
+    let rungs = 0;
+    for (let i = 0; i < targets.length; i += 3) {
+      if (Math.hypot(targets[i]!, targets[i + 2]!) < DNA.radius * 0.9) rungs++;
+    }
+    expect(rungs).toBe((DRONE_COUNT / 22) * 6);
+  });
+});
+
+/** 演目の、機体ごとの色（線形の RGB）と位置 */
+function lit(id: string, palette: (typeof PALETTE_KEYS)[number] = 'formation', t = 0) {
+  const f = findFormation(id)!;
+  const colors = new Float32Array(DRONE_COUNT * 3);
+  formationColors(FORMATIONS.indexOf(f), palette, colors, t);
+  return Array.from({ length: DRONE_COUNT }, (_, i) => ({
+    x: f.targets[i * 3]!,
+    y: f.targets[i * 3 + 1]!,
+    z: f.targets[i * 3 + 2]!,
+    r: colors[i * 3]!,
+    g: colors[i * 3 + 1]!,
+    b: colors[i * 3 + 2]!,
+    light: colors[i * 3]! + colors[i * 3 + 1]! + colors[i * 3 + 2]!,
+  }));
+}
+const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
+
+describe('formationColors', () => {
+  it.each(PALETTE_KEYS)('%s は全演目・全機に 0 から 1 の色を付け、消えた機体を作らない', (key) => {
+    for (const f of FORMATIONS) {
+      for (const d of lit(f.id, key)) {
+        expect(Math.min(d.r, d.g, d.b)).toBeGreaterThanOrEqual(0);
+        expect(Math.max(d.r, d.g, d.b)).toBeLessThanOrEqual(1);
+        expect(d.light).toBeGreaterThan(0.05);
+      }
+    }
+  });
+
+  it('隣り合う機体の色は近い（番号順にばらまかない）', () => {
+    for (const id of ['sphere', 'helix', 'torus', 'wave', 'galaxy']) {
+      const drones = lit(id);
+      const near: number[] = [];
+      for (const a of drones) {
+        let best = Infinity;
+        let diff = 0;
+        for (const b of drones) {
+          const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+          if (d === 0 || d >= best) continue;
+          best = d;
+          diff = Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+        }
+        near.push(diff);
+      }
+      expect(mean(near), id).toBeLessThan(0.08);
+    }
+  });
+
+  it('演目ごとに色が違い、テーマの配色ではどの演目も同じ色の並びになる', () => {
+    const tone = (id: string, key: (typeof PALETTE_KEYS)[number]) => {
+      const d = lit(id, key);
+      return [mean(d.map((v) => v.r)), mean(d.map((v) => v.g)), mean(d.map((v) => v.b))];
+    };
+    const far = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
+    expect(far(tone('heart', 'formation'), tone('sphere', 'formation'))).toBeGreaterThan(0.3);
+    expect(far(tone('heart', 'aurora'), tone('sphere', 'aurora'))).toBeLessThan(0.3);
+  });
+
+  it('テーマの配色の端の色は、見本に出す 4 色のどれか', () => {
+    for (const key of THEME_PALETTE_KEYS) {
+      const swatch = PALETTES[key].colors.map(hexToLinear);
+      const drones = lit('sphere', key).sort((a, b) => a.y - b.y);
+      for (const d of [drones[0]!, drones[drones.length - 1]!]) {
+        const gap = Math.min(
+          ...swatch.map(([r, g, b]) =>
+            Math.max(Math.abs(r - d.r), Math.abs(g - d.g), Math.abs(b - d.b))
+          )
+        );
+        expect(gap, key).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  it('熊は、目と輪郭が頭の中よりはっきり明るい', () => {
+    const by = (part: string) =>
+      mean(
+        lit('bear')
+          .filter((d) => bearPart(d.x, d.y - CENTER_Y) === part)
+          .map((d) => d.light)
+      );
+    expect(by('eye')).toBeGreaterThan(by('fill') * 3);
+    expect(by('outline')).toBeGreaterThan(by('fill') * 2);
+    expect(by('nose')).toBeGreaterThan(by('fill') * 2);
+  });
+
+  it('心臓は外側の輪郭が濃く、内側ほど淡い', () => {
+    const drones = lit('heart');
+    /** 白っぽさ（赤に対する緑の割合） */
+    const pale = (layer: number) =>
+      mean(drones.filter((d) => Math.round(d.z / HEART.relief) === layer).map((d) => d.g / d.r));
+    expect(pale(0)).toBeLessThan(pale(1));
+    expect(pale(1)).toBeLessThan(pale(2));
+  });
+
+  it('波紋の色は波と一緒に動き、ほかの演目の色は時刻で変わらない', () => {
+    expect(lit('wave', 'formation', 0)).not.toEqual(lit('wave', 'formation', 2));
+    expect(lit('sphere', 'formation', 0)).toEqual(lit('sphere', 'formation', 2));
+  });
 });
 
 describe('FLEET snapshot', () => {
@@ -107,13 +226,41 @@ describe('機体の間隔', () => {
   });
 });
 
-describe('PALETTES', () => {
-  it('has 5 entries with 4-color arrays each', () => {
-    const keys = Object.keys(PALETTES);
-    expect(keys).toHaveLength(5);
-    for (const k of keys) {
-      expect(PALETTES[k as keyof typeof PALETTES].colors).toHaveLength(4);
+describe('熊の部品', () => {
+  it('左右の目と、鼻・マズルに十分な機数を置く', () => {
+    const { targets } = findFormation('bear')!;
+    const count: Record<string, number> = {};
+    for (let i = 0; i < targets.length; i += 3) {
+      const x = targets[i]!;
+      const part = bearPart(x, targets[i + 1]! - CENTER_Y);
+      const key = part === 'eye' ? (x < 0 ? 'left' : 'right') : part;
+      count[key] = (count[key] ?? 0) + 1;
     }
+    expect(count.left).toBeGreaterThanOrEqual(20);
+    expect(count.right).toBe(count.left);
+    expect(count.nose).toBeGreaterThanOrEqual(24);
+    expect(count.muzzle).toBeGreaterThanOrEqual(36);
+    expect(count.outline).toBeGreaterThanOrEqual(160);
+  });
+
+  it('目のまわりは空けてある（目が頭の中の光に埋もれない）', () => {
+    const { targets } = findFormation('bear')!;
+    for (let i = 0; i < targets.length; i += 3) {
+      const far = Math.hypot(
+        Math.abs(targets[i]!) - BEAR.eye.x,
+        targets[i + 1]! - CENTER_Y - BEAR.eye.y
+      );
+      expect(far < BEAR.eye.r * 1.1 || far >= BEAR.eye.clear - 0.01).toBe(true);
+    }
+  });
+});
+
+describe('PALETTES', () => {
+  it('「演目の色」と 5 つのテーマがあり、見本はどれも 4 色', () => {
+    expect(Object.keys(PALETTES)).toEqual([...PALETTE_KEYS]);
+    expect(PALETTE_KEYS).toEqual(['formation', ...THEME_PALETTE_KEYS]);
+    expect(THEME_PALETTE_KEYS).toHaveLength(5);
+    for (const k of PALETTE_KEYS) expect(PALETTES[k].colors).toHaveLength(4);
   });
 });
 

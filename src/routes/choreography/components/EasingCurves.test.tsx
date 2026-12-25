@@ -13,17 +13,28 @@ describe('<EasingCurves>', () => {
 
   it('marks the selected curve with aria-checked', () => {
     render(<EasingCurves selected="Elastic" onChange={() => {}} />);
-    const elastic = screen.getByRole('radio', { name: 'Elastic' });
+    const elastic = screen.getByRole('radio', { name: '弾む' });
     expect(elastic).toHaveAttribute('aria-checked', 'true');
-    const linear = screen.getByRole('radio', { name: 'Linear' });
+    const linear = screen.getByRole('radio', { name: '一定' });
     expect(linear).toHaveAttribute('aria-checked', 'false');
   });
 
   it('calls onChange with the clicked easing name', async () => {
     const onChange = vi.fn();
     render(<EasingCurves selected="Linear" onChange={onChange} />);
-    await userEvent.click(screen.getByRole('radio', { name: 'Ease-out' }));
+    await userEvent.click(screen.getByRole('radio', { name: '減速' }));
     expect(onChange).toHaveBeenCalledWith('Ease-out');
+  });
+
+  it('矢印キーで選び替え、フォーカスも移る。端の次は反対の端', async () => {
+    const onChange = vi.fn();
+    render(<EasingCurves selected="Linear" onChange={onChange} />);
+    screen.getByRole('radio', { name: '一定' }).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(onChange).toHaveBeenLastCalledWith('Ease-in');
+    expect(screen.getByRole('radio', { name: '加速' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(onChange).toHaveBeenLastCalledWith('Elastic');
   });
 
   it('exposes a radiogroup landmark', () => {

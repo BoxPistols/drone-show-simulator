@@ -1,768 +1,594 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { FORMATIONS, FLEET } from '~/lib/formations';
-import { normalizeShow } from '~/lib/showSchema';
+import type { KeyboardEvent } from 'react';
+import { Icon } from '~/components/icons/Icon';
+import { useLatestRef } from '~/hooks/useLatestRef';
 import { useToast } from '~/hooks/useToast';
-import { usePersistedState } from '~/hooks/usePersistedState';
+import { FORMATIONS } from '~/lib/formations';
+import type { EditableFormation, FormationId } from '~/types/formations';
 import { FormationList } from './components/FormationList';
+import { Glyph } from './components/Glyph';
 import { Inspector } from './components/Inspector';
+import { Menu, type MenuItem } from './components/Menu';
+import { PresetModal } from './components/PresetModal';
 import { Preview } from './components/Preview';
-import { PresetModal, type Preset } from './components/PresetModal';
 import { Timeline } from './components/Timeline';
+import { Transport } from './components/Transport';
 import { WaveformBar } from './components/WaveformBar';
+import { draft } from './draft';
+import { downloadJson, fileStamp, flightPathFile, showFile } from './exporters';
+import { fmtClock } from './format';
 import { useAudio } from './hooks/useAudio';
-import { useDirty } from './hooks/useDirty';
+import { useMediaQuery } from './hooks/useMediaQuery';
+import { usePlayback } from './hooks/usePlayback';
+import { useShortcuts } from './hooks/useShortcuts';
+import { useUnloadGuard } from './hooks/useUnloadGuard';
+import { MAX_FORMATIONS } from './limits';
+import { indexAt, momentAt, transitionSeconds } from './motion';
 import {
-  initialState,
+  browserStorage,
+  defaultProgramme,
+  loadPresets,
+  loadProgramme,
+  programmeText,
+  readProgramme,
+  savePresets,
+  saveProgramme,
+  type Loaded,
+  type Preset,
+} from './programme';
+import {
   makeEditable,
   makeUid,
   reducer,
   startTimes,
   totalDuration,
-  type ChoreoAction,
-  type EditableFormation,
+  type ChoreographyState,
+  type Programme,
 } from './store';
-import type { FormationId } from '~/types/formations';
-import { advanceClock, createClock, seekClock } from './clock';
 import './choreography.css';
 
-/** 文字や playhead を描き直す間隔。プレビューは clockRef を直接読んで毎フレーム描く */
-const UI_TICK_MS = 66;
+/** 演目の頭へ移るときに足す時間（秒）。境目ちょうどだと、前の演目の終わりと区別できない */
+const JUST_INSIDE_S = 0.01;
+/** 「前の演目」で、いまの演目の頭へ戻るか、1 つ前へ移るかの境目（秒） */
+const REWIND_S = 2;
+/** 同じつまみの続けての変更を、1 回の「元に戻す」にまとめる間隔（ミリ秒） */
+const SAME_EDIT_MS = 800;
+/** タイムラインの倍率。1 で全体が収まる */
+const ZOOMS = [1, 2, 3, 5, 8] as const;
 
-const PRESETS_KEY = 'astra-flock-presets';
+const SAVE_FAILED = '保存できませんでした。ブラウザの保存領域がいっぱいか、保存を使えない設定です';
 
-function fmt(s: number) {
-  const sec = Math.max(0, Math.floor(s));
-  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-}
-
-function isPresetMap(v: unknown): v is Record<string, Preset> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
+function openEditor(): { status: Loaded['status']; savedText: string; state: ChoreographyState } {
+  const { programme, status } = loadProgramme(browserStorage());
+  return {
+    status,
+    savedText: programmeText(programme),
+    state: draft.current ?? { ...programme, past: [], future: [] },
+  };
 }
 
 export function ChoreographyPage() {
-  const [state, dispatch] = useReducer(reducer, undefined, initialState);
-  const formations = state.formations;
+  const [opened] = useState(openEditor);
+  const [state, dispatch] = useReducer(reducer, opened.state);
+  const { formations, bpm } = state;
   const starts = useMemo(() => startTimes(formations), [formations]);
   const totalDur = useMemo(() => totalDuration(formations), [formations]);
-
-  const [selIdx, setSelIdx] = useState(0);
-  const [playing, setPlaying] = useState(true);
-  const [time, setTimeState] = useState(0);
-  const clockRef = useRef(createClock());
-  const setTime = useCallback((t: number) => {
-    seekClock(clockRef.current, t);
-    setTimeState(t);
-  }, []);
-  const [bpm, setBpm] = useState(120);
-  const [addPickerOpen, setAddPickerOpen] = useState(false);
-  const [presetPanelOpen, setPresetPanelOpen] = useState(false);
-
   const { show: showToast } = useToast();
-  const audio = useAudio();
-  const { isDirty, markClean } = useDirty(formations);
 
-  // 再生時計。毎フレーム進めるのは ref だけで、React の state は約 15 回/秒だけ更新する
-  // （以前は毎フレーム setState していて、ページ全体が 60fps で再レンダリングされていた）
-  useEffect(() => {
-    if (!playing) return;
-    const clock = clockRef.current;
-    let raf = 0;
-    let last = performance.now();
-    let lastUi = 0;
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      advanceClock(clock, dt, totalDur);
-      if (now - lastUi >= UI_TICK_MS) {
-        lastUi = now;
-        setTimeState(clock.time);
-      }
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      setTimeState(clock.time);
-    };
-  }, [playing, totalDur]);
+  // 保存した内容との違い
+  const [savedText, setSavedText] = useState(opened.savedText);
+  const [everSaved, setEverSaved] = useState(opened.status === 'loaded');
+  const text = useMemo(() => programmeText({ formations, bpm }), [formations, bpm]);
+  const unsaved = text !== savedText;
+  useUnloadGuard(unsaved);
 
-  // Auto-follow playhead → selected index
+  const sound = useAudio();
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const player = usePlayback(totalDur, sound, !reducedMotion);
+  const { clockRef, playing, time, seek, setPlaying } = player;
+
+  // 選んでいる演目（設定の対象）と、再生位置の演目は別に持つ。再生が進んでも、設定の対象は入れ替わらない
+  const [selected, setSelected] = useState(0);
+  const selIdx = Math.min(selected, formations.length - 1);
+  const sel = formations[selIdx]!;
+  const moment = momentAt(formations, starts, time);
+  const now = formations[moment.index]!;
+
+  const latest = useLatestRef({ formations, starts, selIdx, state });
   useEffect(() => {
-    let idx = 0;
-    for (let i = 0; i < starts.length; i++) {
-      if (time >= starts[i]!) idx = i;
+    draft.current = state;
+  }, [state]);
+  useEffect(() => {
+    if (opened.status === 'broken') {
+      showToast('保存した振付を読めなかったので、既定の 9 演目で始めます');
     }
-    if (idx !== selIdx) setSelIdx(idx);
-  }, [time, starts, selIdx]);
+  }, [opened, showToast]);
 
-  const sel = formations[selIdx] ?? formations[0]!;
-  const localTime = time - starts[selIdx]!;
-
-  const seekTo = useCallback(
-    (t: number) => {
-      setTime(t);
-      if (playing && audio.audio) audio.startAt(t);
+  const jumpTo = useCallback(
+    (i: number) => {
+      setSelected(i);
+      seek(latest.current.starts[i]! + JUST_INSIDE_S);
     },
-    [audio, playing, setTime]
+    [seek, latest]
   );
 
-  // Audio play/stop sync
-  useEffect(() => {
-    if (!audio.audio) {
-      audio.stop();
-      return;
-    }
-    if (playing) audio.startAt(time);
-    else audio.stop();
-    return () => audio.stop();
-    // intentional: time excluded so RAF doesn't restart audio every frame
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, audio.audio]);
+  // 変更を「元に戻す」に積むか。同じ項目を続けて動かしている間は、動かし始めの 1 回だけ積む
+  const lastEdit = useRef({ key: '', at: 0 });
+  const startsEdit = useCallback((key: string) => {
+    const at = performance.now();
+    const same = lastEdit.current.key === key && at - lastEdit.current.at < SAME_EDIT_MS;
+    lastEdit.current = { key, at };
+    return !same;
+  }, []);
 
-  const prevTimeRef = useRef(0);
-  useEffect(() => {
-    if (playing && audio.audio && time < prevTimeRef.current - 1) {
-      audio.startAt(time);
-    }
-    prevTimeRef.current = time;
-  }, [time, playing, audio]);
-
-  // Keyboard: undo / redo
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
-      if (e.key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        dispatch({ type: 'undo' });
-        showToast('↶ 元に戻しました');
-      } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
-        e.preventDefault();
-        dispatch({ type: 'redo' });
-        showToast('↷ やり直しました');
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showToast]);
-
-  // CRUD callbacks
-  const onAdd = useCallback(
-    (typeId: FormationId) => {
-      const template = FORMATIONS.find((f) => f.id === typeId);
-      if (!template) return;
-      const newF = makeEditable(template, makeUid('new'));
-      dispatch({ type: 'insertAfter', index: selIdx, formation: newF });
-      setSelIdx(selIdx + 1);
-      seekTo(starts[selIdx]! + formations[selIdx]!.dur + 0.01);
-      setAddPickerOpen(false);
-      showToast(`${template.jp} を追加しました`);
-    },
-    [selIdx, formations, starts, seekTo, showToast]
-  );
-  const onDuplicate = useCallback(() => {
-    const cur = formations[selIdx];
-    if (!cur) return;
-    dispatch({ type: 'duplicate', index: selIdx, uid: makeUid('dup') });
-    setSelIdx(selIdx + 1);
-    seekTo(starts[selIdx]! + cur.dur + 0.01);
-    showToast(`${cur.jp} を複製しました`);
-  }, [formations, selIdx, starts, seekTo, showToast]);
-  const onDelete = useCallback(() => {
-    if (formations.length <= 1) {
-      showToast('最低 1 演目は必要です');
-      return;
-    }
-    const removed = formations[selIdx]!;
-    dispatch({ type: 'delete', index: selIdx });
-    const newIdx = Math.max(0, Math.min(selIdx, formations.length - 2));
-    setSelIdx(newIdx);
-    showToast(`${removed.jp} を削除しました`);
-  }, [formations, selIdx, showToast]);
-  const onMove = useCallback(
-    (i: number, dir: -1 | 1) => {
-      dispatch({ type: 'move', index: i, dir });
-      if (selIdx === i) setSelIdx(i + dir);
-      else if (selIdx === i + dir) setSelIdx(i);
-    },
-    [selIdx]
-  );
   const onPatch = useCallback(
     (patch: Partial<EditableFormation>) => {
-      dispatch({ type: 'patch', index: selIdx, patch });
+      const { selIdx: i, formations: list, starts: from } = latest.current;
+      const record = startsEdit(`${list[i]!._uid}:${Object.keys(patch).join()}`);
+      dispatch({ type: 'patch', index: i, patch, record });
+      // 別の演目が映っていたら、変えている演目を映す
+      if (indexAt(from, clockRef.current.time) !== i) seek(from[i]! + JUST_INSIDE_S);
     },
-    [selIdx]
+    [latest, startsEdit, seek, clockRef]
+  );
+  const onSetDur = useCallback(
+    (i: number, dur: number, begin: boolean) => {
+      const key = `${latest.current.formations[i]!._uid}:dur`;
+      dispatch({ type: 'setDur', index: i, dur, record: begin && startsEdit(key) });
+    },
+    [latest, startsEdit]
   );
 
-  // Save / load presets
-  const [presets, setPresets] = usePersistedState<Record<string, Preset>>(
-    PRESETS_KEY,
-    {},
-    isPresetMap
+  const [focusTick, setFocusTick] = useState(0);
+  const roomLeft = useCallback(() => {
+    if (latest.current.formations.length < MAX_FORMATIONS) return true;
+    showToast(`演目は ${String(MAX_FORMATIONS)} 件までです`);
+    return false;
+  }, [latest, showToast]);
+  const onAdd = useCallback(
+    (typeId: FormationId) => {
+      const base = FORMATIONS.find((f) => f.id === typeId);
+      if (!base || !roomLeft()) return;
+      const { selIdx: i, formations: list, starts: from } = latest.current;
+      const formation = makeEditable(base, makeUid('new'));
+      dispatch({ type: 'insertAfter', index: i, formation });
+      setSelected(i + 1);
+      seek(from[i]! + list[i]!.dur + JUST_INSIDE_S);
+      setFocusTick((n) => n + 1);
+      showToast(`「${base.jp}」を追加しました`);
+    },
+    [latest, roomLeft, seek, showToast]
   );
-  const onPresetSave = useCallback(
-    (name: string) => {
-      if (presets[name] && !window.confirm(`"${name}" は既に存在します。上書きしますか?`)) {
+  const onDuplicate = useCallback(() => {
+    if (!roomLeft()) return;
+    const { selIdx: i, formations: list, starts: from } = latest.current;
+    dispatch({ type: 'duplicate', index: i, uid: makeUid('dup') });
+    setSelected(i + 1);
+    seek(from[i]! + list[i]!.dur + JUST_INSIDE_S);
+    showToast(`「${list[i]!.jp}」を複製しました`);
+  }, [latest, roomLeft, seek, showToast]);
+  const onDelete = useCallback(() => {
+    const { selIdx: i, formations: list, starts: from } = latest.current;
+    if (list.length <= 1) return;
+    dispatch({ type: 'delete', index: i });
+    setSelected(Math.min(i, list.length - 2));
+    // 消した演目の後ろが前へ詰まるので、最後を消したときだけ 1 つ前の頭へ移る
+    seek(from[Math.min(i, list.length - 2)]! + JUST_INSIDE_S);
+    showToast(`「${list[i]!.jp}」を削除しました`);
+  }, [latest, seek, showToast]);
+  const onMove = useCallback(
+    (dir: -1 | 1) => {
+      const { selIdx: i, formations: list, starts: from } = latest.current;
+      const to = i + dir;
+      if (to < 0 || to >= list.length) return;
+      dispatch({ type: 'move', index: i, dir });
+      setSelected(to);
+      // 動かした演目の、新しい頭の時刻
+      seek((dir < 0 ? from[to]! : from[i]! + list[to]!.dur) + JUST_INSIDE_S);
+    },
+    [latest, seek]
+  );
+
+  const onBpm = useCallback(
+    (v: number) => dispatch({ type: 'setBpm', bpm: v, record: startsEdit('bpm') }),
+    [startsEdit]
+  );
+
+  const undo = () => {
+    if (state.past.length === 0) return;
+    lastEdit.current.key = '';
+    dispatch({ type: 'undo' });
+    showToast('元に戻しました');
+  };
+  const redo = () => {
+    if (state.future.length === 0) return;
+    lastEdit.current.key = '';
+    dispatch({ type: 'redo' });
+    showToast('やり直しました');
+  };
+
+  /** 中身を入れ替える。直前の並びへは「元に戻す」で戻れる */
+  const replaceWith = useCallback(
+    (p: Programme) => {
+      lastEdit.current.key = '';
+      dispatch({ type: 'replace', formations: p.formations, bpm: p.bpm });
+      setSelected(0);
+      seek(0);
+    },
+    [seek]
+  );
+
+  const save = () => {
+    if (!saveProgramme(browserStorage(), { formations, bpm })) {
+      showToast(SAVE_FAILED);
+      return;
+    }
+    setSavedText(text);
+    setEverSaved(true);
+    showToast('このブラウザに保存しました');
+  };
+
+  // プリセット
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [presets, setPresets] = useState(() => loadPresets(browserStorage()));
+  const closePresets = useCallback(() => setPresetsOpen(false), []);
+  const storePresets = (next: Record<string, Preset>, done: string) => {
+    if (!savePresets(browserStorage(), next)) {
+      showToast(SAVE_FAILED);
+      return;
+    }
+    setPresets(next);
+    showToast(done);
+  };
+  const onPresetSave = (name: string) =>
+    storePresets(
+      { ...presets, [name]: { savedAt: Date.now(), formations, bpm } },
+      `プリセット「${name}」を保存しました`
+    );
+  const onPresetDelete = (name: string) => {
+    const { [name]: _gone, ...rest } = presets;
+    storePresets(rest, `プリセット「${name}」を削除しました`);
+  };
+  const onPresetLoad = (name: string) => {
+    const preset = presets[name];
+    const res = readProgramme({
+      formations: preset?.formations,
+      meta: { bpm: preset?.bpm ?? bpm },
+    });
+    if (!res.ok) {
+      showToast(`「${name}」を読めません：${res.error}`);
+      return;
+    }
+    replaceWith(res.programme);
+    setPresetsOpen(false);
+    showToast(`「${name}」を読み込みました`);
+  };
+
+  // ファイル
+  const fileRef = useRef<HTMLInputElement>(null);
+  const onShowFile = async (file: File) => {
+    let data: unknown;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      showToast('JSON として読めないファイルです');
+      return;
+    }
+    const res = readProgramme(data);
+    if (!res.ok) {
+      showToast(`演目を読めません：${res.error}`);
+      return;
+    }
+    replaceWith(res.programme);
+    const count = `${String(res.programme.formations.length)} 演目を読み込みました`;
+    const song =
+      res.audioName && !sound.audio ? [`曲は「${res.audioName}」を別に選んでください`] : [];
+    showToast([count, ...res.notes, ...song].join('。'));
+  };
+  const audioInfo = sound.audio && { name: sound.audio.name, duration: sound.audio.duration };
+  const onExport = () => {
+    const at = new Date();
+    downloadJson(
+      `astra-flock-show-${fileStamp(at)}.json`,
+      showFile({ formations, bpm }, audioInfo, at),
+      2
+    );
+    showToast('演目をファイルに書き出しました');
+  };
+  const onExportPaths = () => {
+    const at = new Date();
+    const data = flightPathFile({ formations, bpm }, audioInfo, at);
+    const bytes = downloadJson(`astra-flock-flightpath-${fileStamp(at)}.json`, data);
+    showToast(
+      `${String(data.drones.length)} 機の経路を書き出しました（${(bytes / 1e6).toFixed(1)} MB）`
+    );
+  };
+  const onDefault = () => {
+    replaceWith(defaultProgramme());
+    showToast('既定の 9 演目に戻しました。「元に戻す」で取り消せます');
+  };
+
+  const onAudioFile = async (file: File) => {
+    try {
+      const meta = await sound.load(file);
+      if (!meta) {
+        showToast('このブラウザでは音源を鳴らせません');
         return;
       }
-      const next = { ...presets, [name]: { savedAt: Date.now(), formations } };
-      setPresets(next);
-      showToast(`プリセット保存: "${name}"`);
-    },
-    [presets, formations, setPresets, showToast]
-  );
-  const onPresetLoad = useCallback(
-    (name: string) => {
-      const p = presets[name];
-      if (!p?.formations) return;
-      const restored = p.formations.map((f, i) => ({
-        ...f,
-        _uid: `preset-${String(Date.now())}-${String(i)}`,
-      }));
-      dispatch({ type: 'replace', formations: restored });
-      markClean(restored);
-      setSelIdx(0);
-      seekTo(0);
-      setPresetPanelOpen(false);
-      showToast(`読込: "${name}" (${restored.length} 演目)`);
-    },
-    [presets, markClean, seekTo, showToast]
-  );
-  const onPresetDelete = useCallback(
-    (name: string) => {
-      const next = { ...presets };
-      delete next[name];
-      setPresets(next);
-      showToast(`削除: "${name}"`);
-    },
-    [presets, setPresets, showToast]
-  );
-
-  // Save / export / import
-  const onSave = useCallback(() => {
-    try {
-      window.localStorage.setItem('astra-flock-programme', JSON.stringify(formations));
+      setPlaying(false);
+      showToast(`「${meta.name}」を読み込みました。このページを閉じると外れます`);
     } catch {
-      /* quota / private mode — toast still fires so user knows */
+      showToast('音源を読めませんでした。別の形式（MP3 や WAV）で試してください');
     }
-    markClean();
-    showToast(`保存: ${formations.length} 演目を localStorage に記録`);
-  }, [formations, markClean, showToast]);
+  };
 
-  const onExport = useCallback(() => {
-    const payload = {
-      schema: 'astra-flock-show/1',
-      exportedAt: new Date().toISOString(),
-      meta: { bpm, fleet: { total: FLEET.total, available: FLEET.available } },
-      audio: audio.audio ? { name: audio.audio.name, duration: audio.audio.duration } : null,
-      formations,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    a.href = url;
-    a.download = `astra-flock-show-${stamp}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    markClean();
-    const audioTag = audio.audio ? ' + 音源 meta' : '';
-    showToast(`書出完了: ${formations.length} 演目 + BPM${audioTag}`);
-  }, [formations, bpm, audio.audio, markClean, showToast]);
-
-  const onExportFlightPath = useCallback(() => {
-    const drones: {
-      id: string;
-      idx: number;
-      assigned: boolean;
-      keyframes: { t: number; x: number; y: number; z: number; formation: string }[];
-    }[] = [];
-    for (let i = 0; i < FLEET.total; i++) {
-      const keyframes: { t: number; x: number; y: number; z: number; formation: string }[] = [];
-      let startT = 0;
-      for (const f of formations) {
-        const shape = FORMATIONS.find((s) => s.id === f.typeId);
-        if (!shape?.targets) continue;
-        keyframes.push({
-          t: +startT.toFixed(2),
-          x: +shape.targets[i * 3]!.toFixed(2),
-          y: +shape.targets[i * 3 + 1]!.toFixed(2),
-          z: +shape.targets[i * 3 + 2]!.toFixed(2),
-          formation: f.typeId,
-        });
-        startT += f.dur;
-      }
-      drones.push({
-        id: `AS-${String(i + 1).padStart(3, '0')}`,
-        idx: i,
-        assigned: i < (formations[0]?.drones ?? FLEET.total),
-        keyframes,
-      });
-    }
-    const payload = {
-      schema: 'astra-flock-flightpath/1',
-      exportedAt: new Date().toISOString(),
-      totalDuration: +totalDur.toFixed(2),
-      bpm,
-      fleet: { total: FLEET.total, available: FLEET.available },
-      audio: audio.audio ? { name: audio.audio.name, duration: audio.audio.duration } : null,
-      drones,
-    };
-    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    a.href = url;
-    a.download = `astra-flock-flightpath-${stamp}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    const sizeKB = Math.round(blob.size / 1024);
-    showToast(`機体書出完了: ${drones.length} 機 × ${formations.length} KF ≈ ${sizeKB}KB`);
-  }, [formations, totalDur, bpm, audio.audio, showToast]);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const onFileChosen = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const data: unknown = JSON.parse(reader.result as string);
-          const res = normalizeShow(data);
-          if (!res.ok || !res.formations) {
-            showToast(`不正なファイル: ${res.error ?? 'unknown'}`);
-            return;
-          }
-          const stamp = Date.now();
-          const normalized = res.formations.map((f, i) => ({
-            ...f,
-            _uid: `imported-${String(stamp)}-${String(i)}`,
-          }));
-          dispatch({ type: 'replace', formations: normalized });
-          markClean(normalized);
-          setSelIdx(0);
-          seekTo(0);
-          setAddPickerOpen(false);
-          if (typeof res.bpm === 'number') setBpm(res.bpm);
-          const audioMetaMsg = res.audio?.name ? ` ・音源ヒント: ${res.audio.name}` : '';
-          const warning =
-            res.fallbackCount && res.fallbackCount > 0
-              ? ` ・${res.fallbackCount} 件は未知形状を sphere にフォールバック`
-              : '';
-          const bpmMsg = typeof res.bpm === 'number' ? ` ・BPM=${res.bpm}` : '';
-          showToast(`読込完了: ${normalized.length} 演目${bpmMsg}${audioMetaMsg}${warning}`);
-        } catch (err) {
-          showToast(`読込エラー: ${err instanceof Error ? err.message : String(err)}`);
-        } finally {
-          e.target.value = '';
-        }
-      };
-      reader.onerror = () => showToast('ファイル読込失敗');
-      reader.readAsText(file);
-    },
-    [markClean, seekTo, showToast]
-  );
-
-  const audioInputRef = useRef<HTMLInputElement>(null);
-  const onAudioChosen = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const meta = await audio.load(file);
-        if (!meta) {
-          showToast('音源読込: AudioContext を作成できません');
-          return;
-        }
-        setPlaying(false);
-        showToast(`音源読込: ${file.name} (${Math.round(meta.duration)}s)`);
-      } catch (err) {
-        showToast(`音源読込エラー: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        e.target.value = '';
-      }
-    },
-    [audio, showToast]
-  );
-
-  const onSimulate = useCallback(() => {
+  const showTransition = useCallback(() => {
+    const { formations: list, starts: from, selIdx: i } = latest.current;
+    const f = list[i]!;
+    seek(Math.max(from[i]!, from[i]! + f.dur - transitionSeconds(f) - 1));
     setPlaying(true);
-    seekTo(0);
-    showToast('シミュ実行: タイムラインを先頭から再生');
-  }, [seekTo, showToast]);
+  }, [latest, seek, setPlaying]);
 
-  const handleAction = (action: ChoreoAction) => dispatch(action);
-  const onSelectFormation = useCallback(
-    (i: number) => {
-      setSelIdx(i);
-      seekTo(starts[i]! + 0.01);
+  const goPrev = () => {
+    const { index, local } = moment;
+    jumpTo(local > REWIND_S || index === 0 ? index : index - 1);
+  };
+  const goNext = () => jumpTo((moment.index + 1) % formations.length);
+
+  useShortcuts({ undo, redo, save, togglePlay: player.toggle });
+
+  // 画面の幅で変わる所
+  const narrow = useMediaQuery('(max-width: 639px)');
+  const [tab, setTab] = useState<'list' | 'settings'>('list');
+  const [zoomAt, setZoomAt] = useState<number | null>(null);
+  const zoomStep = zoomAt ?? (narrow ? 2 : 0);
+  const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+
+  const files: readonly MenuItem[] = [
+    {
+      id: 'presets',
+      content: menuRow(<Glyph name="shelf" />, 'プリセット…'),
+      onSelect: () => setPresetsOpen(true),
     },
-    [starts, seekTo]
+    {
+      id: 'import',
+      content: menuRow(<Glyph name="upload" />, '演目を読み込む'),
+      onSelect: () => fileRef.current?.click(),
+      separated: true,
+    },
+    {
+      id: 'export',
+      content: menuRow(<Icon name="download" />, '演目を書き出す'),
+      onSelect: onExport,
+    },
+    {
+      id: 'paths',
+      content: menuRow(<Icon name="route" />, '機体ごとの経路を書き出す'),
+      onSelect: onExportPaths,
+    },
+    {
+      id: 'default',
+      content: menuRow(<Icon name="repeat" />, '既定の 9 演目に戻す'),
+      onSelect: onDefault,
+      separated: true,
+    },
+  ];
+
+  const list = (
+    <FormationList
+      formations={formations}
+      selectedIndex={selIdx}
+      nowIndex={moment.index}
+      focusTick={focusTick}
+      onSelect={jumpTo}
+      onMove={onMove}
+      onAdd={onAdd}
+      onDuplicate={onDuplicate}
+      onDelete={onDelete}
+    />
   );
-  const onToggleAddPicker = useCallback(() => setAddPickerOpen((v) => !v), []);
-  const onSetDur = useCallback(
-    (i: number, dur: number) => dispatch({ type: 'setDur', index: i, dur }),
-    []
+  const settings = (
+    <Inspector
+      formation={sel}
+      next={formations[(selIdx + 1) % formations.length]!}
+      index={selIdx}
+      onPatch={onPatch}
+      onShowTransition={showTransition}
+    />
   );
-  const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
+  const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const toList = e.key === 'Home' || (e.key !== 'End' && tab === 'settings');
+    setTab(toList ? 'list' : 'settings');
+    tabs[toList ? 0 : 1]?.focus();
+  };
 
   return (
     <main className="ch-main" aria-label="振付エディタ">
       <header className="ch-head">
-        <div>
-          <h1 className="jp" style={{ margin: 0 }}>
-            振付エディタ
-          </h1>
-          <div className="en">Choreography — Tonight&apos;s Programme</div>
-        </div>
-        <div className="ch-meta">
-          <div>
-            <div className="k">Formations</div>
-            <div className="v">{formations.length}</div>
-          </div>
-          <div>
-            <div className="k">Duration</div>
-            <div className="v">{fmt(totalDur)}</div>
-          </div>
-          <div>
-            <div className="k">Drones</div>
-            <div className="v">660</div>
-          </div>
-          <div className="ch-actions">
-            <button
-              type="button"
-              className="ch-btn ghost ch-icon"
-              onClick={() => handleAction({ type: 'undo' })}
-              disabled={state.past.length === 0}
-              title={`元に戻す (${isMac ? '⌘' : 'Ctrl+'}Z)`}
-              aria-label="元に戻す"
-            >
-              ↶
-            </button>
-            <button
-              type="button"
-              className="ch-btn ghost ch-icon"
-              onClick={() => handleAction({ type: 'redo' })}
-              disabled={state.future.length === 0}
-              title={`やり直す (${isMac ? '⌘⇧' : 'Ctrl+Shift+'}Z)`}
-              aria-label="やり直す"
-            >
-              ↷
-            </button>
-            <button type="button" className="ch-btn ghost" onClick={() => setPresetPanelOpen(true)}>
-              プリセット
-            </button>
-            <button
-              type="button"
-              className="ch-btn ghost"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              読込 .json
-            </button>
-            <button
-              type="button"
-              className="ch-btn ghost"
-              onClick={onExport}
-              title="演目 + BPM + 音源 meta"
-            >
-              書出 .json
-            </button>
-            <button
-              type="button"
-              className="ch-btn ghost"
-              onClick={onExportFlightPath}
-              title="機体別フライトパス (実機連携用)"
-            >
-              機体書出
-            </button>
-            <button type="button" className="ch-btn" onClick={onSimulate}>
-              シミュ実行
-            </button>
-            <button
-              type="button"
-              className="ch-btn primary"
-              onClick={onSave}
-              title={isDirty ? '未保存の変更あり' : '保存済'}
-            >
-              {isDirty && (
-                <span
-                  aria-hidden="true"
-                  style={{
-                    display: 'inline-block',
-                    width: 6,
-                    height: 6,
-                    borderRadius: '50%',
-                    background: '#fff',
-                    marginRight: 6,
-                    verticalAlign: 'middle',
-                  }}
-                />
-              )}
-              保存{isDirty && '*'}
-            </button>
-            <input
-              type="file"
-              accept="application/json,.json"
-              ref={fileInputRef}
-              onChange={onFileChosen}
-              style={{ display: 'none' }}
-              aria-hidden="true"
-            />
-          </div>
-        </div>
+        <h1>振付エディタ</h1>
+        <p className="ch-sum">
+          <span>
+            {formations.length} 演目・{fmtClock(totalDur)}
+          </span>
+          {(unsaved || everSaved) && (
+            <span className={unsaved ? 'ch-state unsaved' : 'ch-state'}>
+              <Icon name={unsaved ? 'dot' : 'check'} size={14} />
+              {unsaved ? '未保存' : '保存済み'}
+            </span>
+          )}
+        </p>
+        <button
+          type="button"
+          className="ui-icon-btn"
+          onClick={undo}
+          aria-disabled={state.past.length === 0}
+          aria-label="元に戻す"
+          title={`元に戻す（${mod}Z）`}
+        >
+          <Glyph name="undo" />
+        </button>
+        <button
+          type="button"
+          className="ui-icon-btn"
+          onClick={redo}
+          aria-disabled={state.future.length === 0}
+          aria-label="やり直す"
+          title={`やり直す（${mod === '⌘' ? '⇧⌘' : 'Ctrl+Shift+'}Z）`}
+        >
+          <Glyph name="redo" />
+        </button>
+        <Menu
+          className="ch-files"
+          button={
+            <>
+              <Glyph name="file" size={18} />
+              <span>ファイル</span>
+              <Icon name="down" size={16} />
+            </>
+          }
+          buttonClass="ui-btn"
+          buttonLabel="ファイル"
+          menuLabel="ファイル"
+          items={files}
+        />
+        <button
+          type="button"
+          className="ui-btn primary ch-save"
+          onClick={save}
+          aria-label="このブラウザに保存"
+          title={`このブラウザに保存（${mod}S）`}
+        >
+          <span>
+            <span className="wide">このブラウザに</span>保存
+          </span>
+        </button>
+        <input
+          type="file"
+          accept="application/json,.json"
+          ref={fileRef}
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void onShowFile(file);
+          }}
+        />
       </header>
 
       <div className="ch-body">
-        <FormationList
-          formations={formations}
-          selectedIndex={selIdx}
-          addPickerOpen={addPickerOpen}
-          onSelect={onSelectFormation}
-          onMove={onMove}
-          onAdd={onAdd}
-          onDuplicate={onDuplicate}
-          onDelete={onDelete}
-          onToggleAddPicker={onToggleAddPicker}
-        />
-
-        <div className="ch-center">
-          <div className="ch-preview">
-            <Preview
-              formation={sel}
-              clockRef={clockRef}
-              start={starts[selIdx] ?? 0}
-              total={sel.dur}
-              playing={playing}
-            />
-            <div className="ch-preview-ui">
-              <div className="cp-label">
-                {sel.jp}
-                <span className="en">{sel.en}</span>
-              </div>
-              <div className="cp-counter">
-                {String(selIdx + 1).padStart(2, '0')} / {String(formations.length).padStart(2, '0')}{' '}
-                ・ {fmt(localTime)} / {fmt(sel.dur)}
-              </div>
-            </div>
+        <section className="ch-preview" aria-label="プレビュー" data-theme="dark">
+          <Preview
+            formations={formations}
+            starts={starts}
+            clockRef={clockRef}
+            playing={playing}
+            still={reducedMotion}
+          />
+          <div className="ch-now">
+            <b>
+              <i>{moment.index + 1}</i>
+              {now.jp}
+              {moment.mix !== 0 && ` → ${formations[moment.next]!.jp}`}
+            </b>
+            <span>
+              {fmtClock(moment.local)} / {fmtClock(now.dur)}
+            </span>
           </div>
+        </section>
 
-          <div className="ch-timeline">
-            <div className="tl-head">
-              <div className="tl-title">
-                プログラム・タイムライン<span className="en">Programme Timeline</span>
-              </div>
-              <div className="tl-time">
-                {fmt(time)} / {fmt(totalDur)}
-              </div>
-            </div>
-            <Timeline
-              formations={formations}
-              starts={starts}
-              totalDur={totalDur}
-              selectedIndex={selIdx}
-              time={time}
-              bpm={bpm}
-              onSelect={setSelIdx}
-              onSeek={seekTo}
-              onSetDur={onSetDur}
-            />
+        <section className="ch-timeline" aria-label="タイムライン">
+          <Transport
+            playing={playing}
+            time={time}
+            totalDur={totalDur}
+            onToggle={player.toggle}
+            onPrev={goPrev}
+            onNext={goNext}
+            bpm={bpm}
+            onBpm={onBpm}
+            audio={sound.audio}
+            onAudioFile={(file) => void onAudioFile(file)}
+            onAudioClear={sound.clear}
+            zoomIn={zoomStep < ZOOMS.length - 1 ? () => setZoomAt(zoomStep + 1) : null}
+            zoomOut={zoomStep > 0 ? () => setZoomAt(zoomStep - 1) : null}
+          />
+          <Timeline
+            formations={formations}
+            starts={starts}
+            totalDur={totalDur}
+            selectedIndex={selIdx}
+            time={time}
+            bpm={bpm}
+            zoom={ZOOMS[zoomStep]}
+            onSelect={setSelected}
+            onSeek={seek}
+            onSetDur={onSetDur}
+          >
+            <WaveformBar audio={sound.audio} time={time} totalDur={totalDur} onSeek={seek} />
+          </Timeline>
+        </section>
+
+        {narrow ? (
+          <>
             <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginTop: 4,
-              }}
+              className="ch-tabs"
+              role="tablist"
+              aria-label="編集する内容"
+              tabIndex={-1}
+              onKeyDown={onTabKeyDown}
             >
-              <div
-                style={{
-                  fontFamily: 'var(--mincho)',
-                  fontSize: 10,
-                  color: 'var(--text-3)',
-                  letterSpacing: '0.08em',
-                }}
-              >
-                {audio.audio ? (
-                  <>
-                    音源 ・ {audio.audio.name}{' '}
-                    <span
-                      style={{
-                        color: 'var(--text-3)',
-                        fontSize: 9,
-                        marginLeft: 6,
-                        fontFamily: 'var(--mono)',
-                      }}
-                    >
-                      {fmt(audio.audio.duration)}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    音楽トラック ・ Music{' '}
-                    <span style={{ color: 'var(--text-3)', fontSize: 9, marginLeft: 6 }}>
-                      (click でシーク)
-                    </span>
-                  </>
-                )}
-              </div>
-              <div className="music-btn-row">
+              {(['list', 'settings'] as const).map((id) => (
                 <button
+                  key={id}
                   type="button"
-                  className="music-btn"
-                  onClick={() => audioInputRef.current?.click()}
+                  role="tab"
+                  id={`ch-tab-${id}`}
+                  aria-selected={tab === id}
+                  aria-controls="ch-panel"
+                  tabIndex={tab === id ? 0 : -1}
+                  onClick={() => setTab(id)}
                 >
-                  {audio.audio ? '差替' : '+ 音源'}
+                  {id === 'list' ? '演目' : `「${sel.jp}」の設定`}
                 </button>
-                {audio.audio && (
-                  <button type="button" className="music-btn danger" onClick={audio.clear}>
-                    解除
-                  </button>
-                )}
-                <input
-                  type="file"
-                  accept="audio/*"
-                  ref={audioInputRef}
-                  onChange={(e) => void onAudioChosen(e)}
-                  style={{ display: 'none' }}
-                  aria-hidden="true"
-                />
-              </div>
+              ))}
             </div>
-            <WaveformBar audio={audio.audio} time={time} totalDur={totalDur} onSeek={seekTo} />
-            <div className="tl-transport">
-              <button
-                type="button"
-                className="tl-tbtn"
-                onClick={() => {
-                  const i = Math.max(0, selIdx - 1);
-                  setSelIdx(i);
-                  seekTo(starts[i]! + 0.01);
-                }}
-                aria-label="前の演目"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3 L5 8 L12 13 Z M4 3 L4 13" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="tl-tbtn play"
-                onClick={() => setPlaying((p) => !p)}
-                aria-label={playing ? '一時停止' : '再生'}
-                aria-pressed={playing}
-              >
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 16 16"
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
-                  {playing ? (
-                    <path d="M4 3 L7 3 L7 13 L4 13 Z M9 3 L12 3 L12 13 L9 13 Z" />
-                  ) : (
-                    <path d="M4 3 L13 8 L4 13 Z" />
-                  )}
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="tl-tbtn"
-                onClick={() => {
-                  const i = Math.min(formations.length - 1, selIdx + 1);
-                  setSelIdx(i);
-                  seekTo(starts[i]! + 0.01);
-                }}
-                aria-label="次の演目"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  aria-hidden="true"
-                >
-                  <path d="M4 3 L11 8 L4 13 Z M12 3 L12 13" />
-                </svg>
-              </button>
-              <div style={{ flex: 1 }} />
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
-                  fontFamily: 'var(--mono)',
-                  fontSize: 11,
-                  color: 'var(--text-3)',
-                  letterSpacing: '0.1em',
-                }}
-              >
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <input
-                    type="number"
-                    min={30}
-                    max={300}
-                    step={1}
-                    value={bpm}
-                    onChange={(e) =>
-                      setBpm(
-                        Math.max(30, Math.min(300, Number.parseInt(e.target.value, 10) || 120))
-                      )
-                    }
-                    onWheel={(e) => e.currentTarget.blur()}
-                    style={{
-                      width: 48,
-                      padding: '3px 6px',
-                      background: 'rgba(255,255,255,0.04)',
-                      border: '1px solid var(--hair)',
-                      borderRadius: 4,
-                      color: 'var(--text-0)',
-                      fontSize: 11,
-                      fontFamily: 'var(--mono)',
-                      textAlign: 'right',
-                    }}
-                    aria-label="BPM"
-                  />
-                  <span>BPM</span>
-                </label>
-                <span>・ 東京湾 ・ 2026-04-28 19:00 JST</span>
-              </div>
+            <div
+              className="ch-panel"
+              id="ch-panel"
+              role="tabpanel"
+              aria-labelledby={`ch-tab-${tab}`}
+            >
+              {tab === 'list' ? list : settings}
             </div>
-          </div>
-        </div>
-
-        <Inspector
-          formation={sel}
-          index={selIdx}
-          clockRef={clockRef}
-          start={starts[selIdx] ?? 0}
-          playing={playing}
-          pausedTime={playing ? 0 : time}
-          onPatch={onPatch}
-        />
+          </>
+        ) : (
+          <>
+            {list}
+            {settings}
+          </>
+        )}
       </div>
 
       <PresetModal
-        open={presetPanelOpen}
+        open={presetsOpen}
         presets={presets}
-        onClose={() => setPresetPanelOpen(false)}
+        onClose={closePresets}
         onSave={onPresetSave}
         onLoad={onPresetLoad}
         onDelete={onPresetDelete}
       />
     </main>
+  );
+}
+
+function menuRow(icon: React.ReactNode, label: string) {
+  return (
+    <>
+      {icon}
+      <span>{label}</span>
+    </>
   );
 }

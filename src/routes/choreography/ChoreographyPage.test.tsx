@@ -1,0 +1,152 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '~/components/ui/ToastProvider';
+import { ChoreographyPage } from './ChoreographyPage';
+import { draft } from './draft';
+import { PROGRAMME_KEY } from './programme';
+
+const page = (
+  <ToastProvider>
+    <ChoreographyPage />
+  </ToastProvider>
+);
+/** 開き直す（読み込み直したときと同じく、編集の途中の内容は消えている） */
+const openPage = () => {
+  cleanup();
+  draft.current = null;
+  return render(page);
+};
+const rows = () => document.querySelectorAll('.form-item');
+const press = (key: string, init: KeyboardEventInit = {}, target: Element = document.body) =>
+  fireEvent.keyDown(target, { key, ...init });
+const saved = () => JSON.parse(localStorage.getItem(PROGRAMME_KEY) ?? 'null') as unknown;
+
+// 画面全体を組み立て直して名前で部品を探すので、混んだ機械では既定の 5 秒を超えることがある
+vi.setConfig({ testTimeout: 20_000 });
+
+beforeEach(() => localStorage.clear());
+afterEach(() => cleanup());
+
+describe('<ChoreographyPage>', () => {
+  it('保存した振付を、開き直しても読み戻す', async () => {
+    openPage();
+    await userEvent.click(screen.getByRole('button', { name: '複製' }));
+    expect(rows()).toHaveLength(10);
+    expect(screen.getByText('未保存')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'このブラウザに保存' }));
+    expect(screen.getByText('保存済み')).toBeInTheDocument();
+    expect(saved()).toMatchObject({ schema: 'astra-flock-show/1', meta: { bpm: 120 } });
+    openPage();
+    expect(rows()).toHaveLength(10);
+    expect(screen.getByText('保存済み')).toBeInTheDocument();
+  });
+
+  it('壊れた保存では既定の 9 演目に戻し、そう知らせる', () => {
+    localStorage.setItem(PROGRAMME_KEY, '{"formations":[{"dur":1}]}');
+    openPage();
+    expect(rows()).toHaveLength(9);
+    expect(screen.getByRole('status')).toHaveTextContent('既定の 9 演目');
+  });
+
+  it('保存できなかったときは、保存したと言わない', async () => {
+    openPage();
+    await userEvent.click(screen.getByRole('button', { name: '複製' }));
+    // 保存領域がいっぱいのときのように、書き込みだけが失敗する
+    const real = Object.getOwnPropertyDescriptor(window, 'localStorage')!;
+    const full = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: full });
+    press('s', { ctrlKey: true });
+    Object.defineProperty(window, 'localStorage', real);
+    expect(screen.getByRole('status')).toHaveTextContent('保存できませんでした');
+    expect(screen.getByText('未保存')).toBeInTheDocument();
+  });
+
+  it('既定の 9 演目に戻せて、元に戻すで取り消せる', async () => {
+    openPage();
+    await userEvent.click(screen.getByRole('button', { name: '削除' }));
+    await userEvent.click(screen.getByRole('button', { name: '削除' }));
+    expect(rows()).toHaveLength(7);
+    await userEvent.click(screen.getByRole('button', { name: 'ファイル' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '既定の 9 演目に戻す' }));
+    expect(rows()).toHaveLength(9);
+    press('z', { ctrlKey: true });
+    expect(rows()).toHaveLength(7);
+  });
+
+  it('⌘Z と ⇧⌘Z で行き来する（Shift を押すと Z は大文字で届く）', async () => {
+    openPage();
+    press('z', { metaKey: true });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement(); // 戻す物が無ければ何も言わない
+    await userEvent.click(screen.getByRole('button', { name: '複製' }));
+    press('z', { metaKey: true });
+    expect(rows()).toHaveLength(9);
+    press('Z', { metaKey: true, shiftKey: true });
+    expect(rows()).toHaveLength(10);
+  });
+
+  it('つまみは続けて動かした分がまとめて 1 回で戻り、文字の欄では働かない', () => {
+    openPage();
+    const slider = screen.getByRole('slider', { name: '長さ' });
+    for (const value of ['50', '60', '70']) fireEvent.change(slider, { target: { value } });
+    expect(slider).toHaveValue('70');
+    press('z', { ctrlKey: true }, screen.getByRole('textbox', { name: /拍の速さ/ }));
+    expect(slider).toHaveValue('70');
+    press('z', { ctrlKey: true }, slider);
+    expect(slider).toHaveValue('42');
+  });
+
+  it('スペースで再生と一時停止を切り替える。ボタンの上では切り替えない', () => {
+    openPage();
+    expect(screen.getByRole('button', { name: '一時停止' })).toBeInTheDocument();
+    press(' ');
+    const play = screen.getByRole('button', { name: '再生' });
+    press(' ', {}, play);
+    expect(screen.getByRole('button', { name: '再生' })).toBeInTheDocument();
+    press(' ');
+    expect(screen.getByRole('button', { name: '一時停止' })).toBeInTheDocument();
+  });
+
+  it('演目を選ぶと設定の対象が変わり、並べ替えても同じ演目を追う', async () => {
+    openPage();
+    await userEvent.click(rows()[4]!);
+    expect(screen.getByRole('heading', { level: 2, name: /熊/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '上へ' }));
+    expect(rows()[3]).toHaveTextContent('熊');
+    expect(rows()[3]).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('heading', { level: 2, name: /熊/ })).toBeInTheDocument();
+  });
+
+  it('ファイルから読み込む。知らない形は置き換え、読めない物では何も変えない', async () => {
+    const { container } = openPage();
+    const input = container.querySelector<HTMLInputElement>('input[accept*="json"]')!;
+    const choose = (text: string) =>
+      act(async () => {
+        fireEvent.change(input, { target: { files: [new File([text], 'show.json')] } });
+        await Promise.resolve();
+      });
+    await choose('{ 壊れた');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('JSON として読めない')
+    );
+    expect(rows()).toHaveLength(9);
+    await choose(JSON.stringify({ meta: { bpm: 90 }, formations: [{ id: 'dragon', jp: '竜' }] }));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(screen.getByRole('status')).toHaveTextContent('球体に置き換えました');
+    expect(screen.getByRole('textbox', { name: /拍の速さ/ })).toHaveValue('90');
+  });
+
+  it('編集の途中で別のページへ移っても、戻ると続きから始められる', async () => {
+    openPage();
+    await userEvent.click(screen.getByRole('button', { name: '複製' }));
+    cleanup();
+    render(page);
+    expect(rows()).toHaveLength(10);
+    expect(screen.getByText('未保存')).toBeInTheDocument();
+  });
+});
