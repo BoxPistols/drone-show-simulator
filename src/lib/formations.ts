@@ -269,7 +269,7 @@ export function formationColors(
 export const SKIES: Readonly<Record<SkyKey, Sky>> = Object.freeze({
   night: { name: 'Night', jp: '夜', bg: ['#02030a', '#070a1a', '#0e1530'] },
   twilight: { name: 'Twilight', jp: '黄昏', bg: ['#1a0f2a', '#3d1a4f', '#1a1438'] },
-  dawn: { name: 'Dawn', jp: '夜明', bg: ['#1a1228', '#3d2650', '#4f3250'] },
+  dawn: { name: 'Dawn', jp: '夜明け', bg: ['#1a1228', '#3d2650', '#4f3250'] },
 });
 
 /** 機体の状態ごとの数。合計は DRONE_COUNT。lib/fleet.ts が、この数のとおりに機体を割り当てる */

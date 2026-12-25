@@ -6,7 +6,7 @@ export const EASING_LABEL: Readonly<Record<EasingName, string>> = {
   Linear: '一定',
   'Ease-in': '加速',
   'Ease-out': '減速',
-  'Ease-both': 'なめらか',
+  'Ease-both': '滑らか',
   Elastic: '弾む',
 };
 

@@ -658,53 +658,8 @@
   color: var(--warn);
   font-weight: 400;
 }
-/* つまみ。溝の色は、動かした分だけ変える */
-.ch-range {
-  --stop: calc(9px + var(--filled) * (100% - 18px));
+.ch-field > .ui-range {
   grid-column: 1 / -1;
-  width: 100%;
-  height: 32px;
-  margin: 0;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-.ch-range::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--accent) var(--stop), var(--line-strong) var(--stop));
-}
-.ch-range::-webkit-slider-thumb {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.ch-range::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--line-strong);
-}
-.ch-range::-moz-range-progress {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-.ch-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.ch-range:focus-visible {
-  outline-offset: -2px;
-  border-radius: 6px;
 }
 
 /* 絵と名前から 1 つ選ぶ並び（動き方・光の色） */
@@ -846,9 +801,6 @@
   .tr-audio {
     min-height: var(--tap);
   }
-  .ch-range {
-    height: var(--tap);
-  }
   .ch-choices > button,
   .ch-choices.colors > button {
     min-height: var(--tap);
@@ -873,16 +825,9 @@
 }
 
 /* ==== 端末が色を置き換える設定（ハイコントラスト） ====
-   塗りは地の色に置き換わって消えるので、つまみの溝・再生位置の線・長さのつまみをシステムの色で塗り直す。
+   塗りは地の色に置き換わって消えるので、再生位置の線と長さのつまみをシステムの色で塗り直す。
    光の色の見本は、色そのものが中身なので置き換えない */
 @media (forced-colors: active) {
-  .ch-range::-webkit-slider-runnable-track {
-    background: CanvasText;
-  }
-  .ch-range::-moz-range-track,
-  .ch-range::-moz-range-progress {
-    background: CanvasText;
-  }
   .ci-swatch {
     forced-color-adjust: none;
   }
