@@ -123,6 +123,13 @@ export function fitDistance(width: number, height: number, inset: StageInset): n
   return Math.min(DIST_CAP, Math.max(BASE_DIST, nearestDistance(width, height, inset)));
 }
 
+/** 既定の観客視点で、水平線が見える高さ。画面の上端を 0、下端を 1 とする */
+export function seatHorizon(width: number, height: number, inset: StageInset): number {
+  const dist = fitDistance(width, height, inset);
+  const rise = Math.tan(Math.asin((LOOK_Y - EYE_Y) / dist)) / Math.tan((FOV_ORBIT / 2) * RAD);
+  return (1 + rise) / 2 - inset.bottom / 2 / height;
+}
+
 /**
  * いまの機体の位置（m、x・y・z の並び）で、どの向きから見ても全機が画面に入る距離（m）。
  * 演目の切り替えでは群れがいちど広がるので、その間だけ下がるために使う

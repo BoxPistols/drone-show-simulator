@@ -30,6 +30,8 @@ export interface Stage {
   setHost: (index: number) => void;
   /** 編隊の中心（m） */
   readonly center: Readonly<THREE.Vector3>;
+  /** 全部の材料のシェーダーの準備を始める。終わったかは renderer.ts の shadersReady() で分かる */
+  compile: (renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) => void;
   /**
    * いまの描画先へ 1 枚描く。heightPx は描画先の高さ、elapsed は海や星を動かす秒。
    * inset は小窓を描くとき true（重い層と機体の形を省き、乗っている機体の灯も描く）
@@ -94,6 +96,10 @@ export function createStage(reducedMotion: boolean): Stage {
 
   return {
     center,
+    compile(renderer, camera) {
+      renderer.compile(scene, camera);
+      environment.compile(renderer, camera);
+    },
     setSky(key) {
       environment.setSky(key);
       bodies.setSky(key);

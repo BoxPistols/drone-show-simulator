@@ -3,15 +3,22 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FORMATIONS, TOTAL_TIME } from '~/lib/formations';
 import { DEFAULT_PREFS, type ShowState } from '../types';
+import type * as Renderer from './renderer';
 import { createRenderer } from './renderer';
 import { type ShowHandle, useDroneShow } from './useDroneShow';
 
-vi.mock('./renderer', () => ({ createRenderer: vi.fn() }));
+vi.mock('./renderer', async (original) => ({
+  ...(await original<typeof Renderer>()),
+  createRenderer: vi.fn(),
+}));
 
 const render = vi.fn();
 const setSize = vi.fn();
 const setPixelRatio = vi.fn();
 const forceContextLoss = vi.fn();
+const compile = vi.fn();
+/** シェーダーの準備が終わっているか */
+let compiled = true;
 /** 描画の呼び出しを数えるだけの renderer */
 function fakeRenderer(): THREE.WebGLRenderer {
   const unused = [
@@ -25,6 +32,8 @@ function fakeRenderer(): THREE.WebGLRenderer {
   return Object.assign(Object.create(THREE.WebGLRenderer.prototype) as THREE.WebGLRenderer, {
     domElement: document.createElement('canvas'),
     ...Object.fromEntries(unused.map((m) => [m, vi.fn()])),
+    info: { programs: [{ isReady: () => true }, { isReady: () => compiled }] },
+    compile,
     render,
     setSize,
     setPixelRatio,
@@ -32,7 +41,7 @@ function fakeRenderer(): THREE.WebGLRenderer {
   });
 }
 
-function mount(over: Partial<ShowState> = {}) {
+function open(over: Partial<ShowState> = {}) {
   const state: ShowState = {
     ...DEFAULT_PREFS,
     formationIndex: 0,
@@ -63,10 +72,18 @@ function mount(over: Partial<ShowState> = {}) {
 /** seconds 秒ぶん、描画ループを進める */
 const run = (seconds: number) => vi.advanceTimersByTime(seconds * 1000);
 
+/** 操作の部品が画面に出て、舞台を作り終えたところまで進めたもの */
+function mount(over: Partial<ShowState> = {}) {
+  const made = open(over);
+  run(0.05);
+  return made;
+}
+
 let sky: HTMLDivElement;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
-  vi.mocked(createRenderer).mockReturnValue(fakeRenderer());
+  vi.mocked(createRenderer).mockReset().mockReturnValue(fakeRenderer());
+  compiled = true;
   sky = document.createElement('div');
   sky.id = 'stars-bg';
   document.body.appendChild(sky);
@@ -258,6 +275,36 @@ describe('再生', () => {
 });
 
 describe('準備と片付け', () => {
+  it('舞台は、操作の部品が画面に出たあとに作る。その前に離れたら作らない', () => {
+    const { view, root } = open();
+    expect(sky.style.background).toContain('linear-gradient');
+    run(0.02);
+    expect(root.childElementCount).toBe(0);
+    view.unmount();
+    run(1);
+    expect(createRenderer).not.toHaveBeenCalled();
+  });
+
+  it('シェーダーの準備が終わるまでは、描かず、再生位置も進めない', () => {
+    compiled = false;
+    const { state, root } = mount();
+    expect(compile).toHaveBeenCalled();
+    expect(drawsIn(2)).toBe(0);
+    expect(state.showTime).toBe(14);
+    // 描く前の canvas で後ろの空を隠さないよう、まだ置かない
+    expect(root.querySelector('canvas')).toBeNull();
+    compiled = true;
+    expect(drawsIn(1)).toBeGreaterThan(50);
+    expect(state.showTime).toBeCloseTo(15, 1);
+  });
+
+  it('準備の終わりが分からない端末でも、5 秒たったら描き始める', () => {
+    compiled = false;
+    mount();
+    expect(drawsIn(4.8)).toBe(0);
+    expect(drawsIn(0.4)).toBeGreaterThan(0);
+  });
+
   it('画面を離れたら描画をやめ、context を手放す', () => {
     const { view, root } = mount();
     run(1);

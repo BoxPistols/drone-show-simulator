@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { fileStamp } from '~/hooks/download';
 import { useLatestRef } from '~/hooks/useLatestRef';
 import { usePersistedState } from '~/hooks/usePersistedState';
 import { useToast } from '~/hooks/useToast';
@@ -304,10 +305,9 @@ export function ShowPage() {
       showToast('この環境では画像を保存できません');
       return;
     }
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const a = document.createElement('a');
     a.href = url;
-    a.download = `astra-flock-${stamp}.png`;
+    a.download = `astra-flock-${fileStamp(new Date())}.png`;
     a.click();
   }, [showToast]);
 

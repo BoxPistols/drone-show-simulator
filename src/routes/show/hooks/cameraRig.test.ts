@@ -12,6 +12,7 @@ import {
   createCameraRig,
   fitDistance,
   flockDistance,
+  seatHorizon,
 } from './cameraRig';
 import { createFlock, formationAt } from './flock';
 
@@ -93,6 +94,20 @@ describe('fitDistance', () => {
     expect(fitDistance(390, 844, { right: 0, bottom: 420 })).toBeGreaterThan(
       fitDistance(390, 844, NO_INSET)
     );
+  });
+});
+
+describe('seatHorizon', () => {
+  it.each([
+    [1440, 900, { right: 0, bottom: 80 }],
+    [1440, 900, { right: 340, bottom: 80 }],
+    [390, 844, { right: 0, bottom: 132 }],
+  ])('%i×%i で、実際のカメラから見える水平線の高さと同じになる', (w, h, inset) => {
+    const rig = createCameraRig(w, h, { mode: 'orbit', formation: 0, inset }, false);
+    rig.update({ ...base, dt: 0 });
+    const { dir, fov } = rig.pose;
+    const rise = dir[1] / Math.hypot(dir[0], dir[2]) / Math.tan((fov / 2) * (Math.PI / 180));
+    expect(seatHorizon(w, h, inset)).toBeCloseTo((1 + rise) / 2 - rig.shift.y / h, 3);
   });
 });
 

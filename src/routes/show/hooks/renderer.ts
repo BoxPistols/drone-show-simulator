@@ -39,3 +39,17 @@ export function createRenderer(): THREE.WebGLRenderer | WebglFailure {
     canvas.removeEventListener('webglcontextcreationerror', onError);
   }
 }
+
+/** 準備ができたかを返す関数。three 0.160 の WebGLProgram にあるが、型には無い */
+interface Compiling {
+  isReady?: () => boolean;
+}
+
+/**
+ * renderer.compile() で準備を始めたシェーダーが、全部できたか。できる前に描くと、できるまで画面全体が止まる。
+ * 聞くだけなら止まらない（KHR_parallel_shader_compile）。この拡張の無い端末では、いつも true になる
+ */
+export function shadersReady(renderer: THREE.WebGLRenderer): boolean {
+  const programs = (renderer.info.programs ?? []) as readonly Compiling[];
+  return programs.every((program) => program.isReady?.() ?? true);
+}
