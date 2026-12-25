@@ -1,6 +1,6 @@
 /**
- * 発光する点のスプライト。観賞ページ（Three.js の点テクスチャ）と振付エディタのプレビュー（2D canvas）で
- * 同じ減衰カーブを使い、見た目を揃える。
+ * 発光する点の画像（2D canvas）。振付エディタのプレビューと書き出しで使う。
+ * 観賞ページの灯は画素ごとに計算するので使わない（routes/show/hooks/droneLights.ts）。
  */
 
 export type Rgb = readonly [number, number, number];
@@ -51,7 +51,7 @@ export function parseColor(color: string, ctx?: CanvasRenderingContext2D | null)
   return null;
 }
 
-/** 中心から外へ向かう減衰。観賞ページの点テクスチャと同じ段 */
+/** 中心（0）から縁（1）へ向かう濃さの減り方（見た目） */
 const STOPS: ReadonlyArray<readonly [number, number]> = [
   [0, 1],
   [0.25, 0.85],

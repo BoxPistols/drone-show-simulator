@@ -33,8 +33,16 @@ export function detectPlatform(ua: string, maxTouchPoints = 0): PlatformKind {
  * - disabled: 機能はあるが、管理ポリシー・起動オプション・about:config などで明示的に切られている
  * - blocked: GPU の処理が落ちたあと、ブラウザがこのサイトの WebGL を一時的に止めている
  * - creation-failed: 機能はあるが GPU を使えない（ハードウェアアクセラレーションがオフ、ドライバが対応外、仮想環境など）
+ * - webgl2-missing: 古い WebGL 1 だけが使える（ブラウザや OS が古い、ドライバが対応外など）
+ * - lost: 使えていたが、途中で描画が止まったまま戻らない（GPU の処理が落ちた、メモリ不足など）
  */
-export type WebglFailureKind = 'api-missing' | 'disabled' | 'blocked' | 'creation-failed';
+export type WebglFailureKind =
+  | 'api-missing'
+  | 'disabled'
+  | 'blocked'
+  | 'creation-failed'
+  | 'webgl2-missing'
+  | 'lost';
 
 export type WebglFailure = {
   kind: WebglFailureKind;

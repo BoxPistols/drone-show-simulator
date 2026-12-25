@@ -1,59 +1,36 @@
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { BrandMark } from '~/components/icons/BrandMark';
-
-interface NavItem {
-  to: string;
-  jp: string;
-  en: string;
-  end?: boolean;
-}
-
-const NAV_ITEMS: readonly NavItem[] = [
-  { to: '/', jp: '観賞', en: 'Show', end: true },
-  { to: '/fleet', jp: '機体', en: 'Fleet' },
-  { to: '/choreography', jp: '振付', en: 'Choreo' },
-  { to: '/schedule', jp: '運航', en: 'Schedule' },
-];
-
-interface Props {
-  /** Show the live "ON AIR" pill on the right (defaults to true on Show page). */
-  showLivePill?: boolean;
-}
+import { Icon } from '~/components/icons/Icon';
+import { NAV_ITEMS } from './navItems';
+import { ThemeMenu } from './ThemeMenu';
 
 /**
- * Top navigation rendered across all SPA routes. Uses NavLink so the active
- * route gets the moonstone highlight automatically (no manual route matching).
+ * 機体・振付・運航の上のメニュー。今いるページは NavLink が判定する（aria-current="page" も付く）。
+ * 観賞ページは舞台の上に自前のメニューを重ねるので、これを使わない。
  */
-export function NavBar({ showLivePill = false }: Props) {
+export function NavBar() {
   return (
-    <nav className="app-nav" aria-label="プライマリナビゲーション">
-      <div className="nav-brand">
-        <div className="nav-mark">
+    <header className="app-nav">
+      <Link to="/" className="nav-brand" aria-label="星群（観賞ページへ）">
+        <span className="nav-mark">
           <BrandMark size={18} />
-        </div>
-        <div className="nav-brand-text">
-          <div className="jp">星群</div>
-          <div className="en">Astra Flock</div>
-        </div>
-      </div>
-      {NAV_ITEMS.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          end={item.end}
-          className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
-        >
-          <span className="jp">{item.jp}</span>
-          <span className="en">{item.en}</span>
-        </NavLink>
-      ))}
-      <div className="nav-spacer" />
-      {showLivePill && (
-        <div className="nav-live" role="status" aria-label="ライブ配信中">
-          <span className="nav-live-dot" aria-hidden="true" />
-          <span>ON AIR</span>
-        </div>
-      )}
-    </nav>
+        </span>
+        <span className="nav-brand-text">星群</span>
+      </Link>
+      <nav className="nav-items" aria-label="プライマリナビゲーション">
+        {NAV_ITEMS.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === '/'}
+            className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
+          >
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+      </nav>
+      <ThemeMenu />
+    </header>
   );
 }

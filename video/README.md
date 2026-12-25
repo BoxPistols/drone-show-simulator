@@ -21,7 +21,7 @@ Astra Flock を紹介する 36 秒の動画を [Remotion](https://www.remotion.d
 時間割は `src/timeline.ts` にまとめてあり、映像と音楽の両方がここを読みます。
 寸法の違い（横長と縦長）は `src/layout.ts` にまとめ、シーンの中身は共通です。
 
-点群はアプリの `src/lib/formations.ts` の座標をそのまま読み、2D canvas に透視投影で描きます。
+点群はアプリの `src/lib/formations.ts` の座標と、演目ごとの機体の色をそのまま読み、2D canvas に透視投影で描きます。演目の数・総尺・名前・説明も同じ所から読むので、アプリで演目を変えると動画も変わります。
 WebGL を使わないので、GPU の無い環境でも同じ絵で書き出せます。
 
 ## 音楽
@@ -66,9 +66,12 @@ Remotion は初回にブラウザ（Chrome Headless Shell）を自動で取っ�
   ```bash
   pnpm capture
   ```
+  画面の中の時計を止め、決まった時間だけ進めてから撮ります。日付は 2026 年 4 月 19 日に固定し、描画は GPU ではなく CPU（SwiftShader）で行います。撮る日や描画の速さで絵が変わらないようにするためです。
+  5 枚とも撮れたときだけ `public/` に書き出します。途中で失敗したときは、前の絵がそのまま残ります。
   Playwright のブラウザが入っていない環境では、`CHROMIUM_PATH` で手元の Chromium を指定できます。
 - **フォント**（`public/fonts/*.woff2`）：動画やアプリの演目の文言を変えたら作り直します。
   使っている文字だけを含む小さなフォントを Google Fonts から取ってきます。
+  明朝（Shippori Mincho）はアプリの題字と演目名と同じ書体です。Noto Sans JP と Poppins は動画だけで使います。
   ```bash
   pnpm fonts
   ```

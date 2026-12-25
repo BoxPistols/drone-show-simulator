@@ -18,13 +18,13 @@ describe('<Button>', () => {
 
   it('applies the primary variant class', () => {
     render(<Button variant="primary">save</Button>);
-    expect(screen.getByRole('button', { name: 'save' })).toHaveClass('ch-btn', 'primary');
+    expect(screen.getByRole('button', { name: 'save' })).toHaveClass('ui-btn', 'primary');
   });
 
   it('applies the danger variant class', () => {
     render(<Button variant="danger">delete</Button>);
     const btn = screen.getByRole('button', { name: 'delete' });
-    expect(btn).toHaveClass('ch-btn', 'ghost', 'danger');
+    expect(btn).toHaveClass('ui-btn', 'danger');
   });
 
   it('respects disabled', async () => {

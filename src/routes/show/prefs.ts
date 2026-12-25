@@ -75,7 +75,17 @@ export function isPrefs(v: unknown): v is ShowPrefs {
   );
 }
 
-/** 保存値に既定値を重ね、足りない項目を補う */
-export function withDefaults(p: Partial<ShowPrefs>): ShowPrefs {
-  return { ...DEFAULT_PREFS, ...p };
+/** 保存の形の版。「演目の色」を足したときに 2 とした */
+export const PREFS_VERSION = 2;
+/** 保存する形。版の番号が無いものは、「演目の色」が無かったころの保存 */
+export type SavedPrefs = ShowPrefs & { v?: number };
+
+/**
+ * 保存値に既定値を重ね、足りない項目を補う。
+ * 以前は、開いただけで既定の色 aurora が保存されていた。自分で選んだものと見分けられないので、
+ * 版の番号が無い aurora は、いまの既定の「演目の色」に読み替える（ほかの色は、選んだものなので残す）
+ */
+export function withDefaults({ v, ...p }: Partial<SavedPrefs>): ShowPrefs {
+  const untouched = v === undefined && p.palette === 'aurora';
+  return { ...DEFAULT_PREFS, ...p, ...(untouched ? { palette: DEFAULT_PREFS.palette } : {}) };
 }

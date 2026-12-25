@@ -1,417 +1,673 @@
-  /* Fleet-specific */
-  .fleet-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .fleet-header {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    padding: 24px 32px 20px;
-    border-bottom: 1px solid var(--hair);
-  }
-  .fh-title .jp {
-    font-family: var(--mincho);
-    font-size: 26px;
-    letter-spacing: 0.08em;
-    color: var(--text-0);
-    font-weight: 500;
-  }
-  .fh-title .en {
-    font-family: "Poppins", sans-serif;
-    font-size: 11px;
-    letter-spacing: 0.28em;
-    text-transform: uppercase;
-    color: var(--pink);
-    margin-top: 4px;
-  }
-  .fh-kpis {
-    display: flex;
-    gap: 32px;
-  }
-  .kpi { text-align: right; }
-  .kpi-label {
-    font-family: "Poppins", sans-serif;
-    font-size: 9px;
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    color: var(--text-3);
-    margin-bottom: 4px;
-    white-space: nowrap;
-  }
-  .kpi-value {
-    font-family: "Poppins", sans-serif;
-    font-size: 24px;
-    font-weight: 400;
-    color: var(--text-0);
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-  }
-  .kpi-value .tot { font-size: 13px; color: var(--text-3); margin-left: 2px; }
-  .kpi-value.warn { color: var(--warn); }
-  .kpi-value.err { color: var(--err); }
-  .kpi-value.ok { color: var(--ok); }
+/**
+ * 機体ページ。広い画面では見出しと絞り込みを上に固定し、一覧と詳細を別々に送る。
+ * 760px 以下ではページ全体を 1 本で送り、詳細は下から重ねる。
+ */
 
-  /* Toolbar */
+.fleet-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fleet-main .u {
+  margin-left: 2px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+/* ==== 見出し・検索・並べ方 ==== */
+.fleet-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 24px 12px;
+}
+.fleet-header h1 {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.fleet-header h1,
+.fl-sample,
+.fl-filter-name {
+  white-space: nowrap;
+}
+.fl-sample {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.fl-search {
+  position: relative;
+  width: 320px;
+  margin-left: auto;
+}
+.fl-search > .ui-icon {
+  position: absolute;
+  left: 13px;
+  top: 13px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.fl-search > .ui-input {
+  padding-left: 40px;
+}
+
+/* ==== 状態ごとの数（絞り込みと凡例を兼ねる） ==== */
+.fleet-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 24px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.fl-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fl-filter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: var(--fs-md);
+  line-height: 1.2;
+}
+@media (hover: hover) {
+  .fl-filter:hover {
+    border-color: var(--line-strong);
+  }
+}
+/* 選択中は面の色だけでなく、枠の太さと文字の太さも変える */
+.fl-filter[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+.fl-filter-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+.fl-filter[aria-pressed='true'] .fl-filter-name {
+  color: var(--text);
+  font-weight: 600;
+}
+.fl-filter.ok .ui-icon,
+.dt-state.ok .ui-icon {
+  color: var(--ok);
+}
+.fl-filter.warn .ui-icon,
+.dt-state.warn .ui-icon {
+  color: var(--warn);
+}
+.fl-filter.danger .ui-icon,
+.dt-state.danger .ui-icon {
+  color: var(--danger);
+}
+.fl-filter-count {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fl-count {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==== 一覧と詳細 ==== */
+.fleet-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.fleet-list {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px 24px 24px;
+  /* 詳細を開くと狭くなるので、表の列は画面ではなくこの幅で出し分ける */
+  container-type: inline-size;
+}
+.fl-empty {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 64px 16px;
+  color: var(--text-2);
+}
+
+/* ==== 格子 ==== */
+.drone-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dg-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .dg-cell:hover {
+    border-color: var(--line-strong);
+  }
+}
+.dg-id {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.dg-bat {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.dg-bat.low {
+  color: var(--danger);
+  font-weight: 700;
+}
+.dg-cell > .ui-icon {
+  position: absolute;
+  top: 7px;
+  right: 6px;
+}
+/* 稼働中の印。600 機あるので目立たせない */
+.dg-cell.active::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: 11px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.dg-cell.charging {
+  background: var(--warn-soft);
+}
+.dg-cell.charging > .ui-icon {
+  color: var(--warn);
+}
+.dg-cell.standby > .ui-icon {
+  color: var(--text-2);
+}
+.dg-cell.maint {
+  background: var(--danger-soft);
+}
+.dg-cell.maint > .ui-icon {
+  color: var(--danger);
+}
+/* 詳細を開いている機体。枠を太くし、面を塗って文字の色も反転させる */
+.dg-cell[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.dg-cell[aria-selected='true'] .dg-bat,
+.dg-cell[aria-selected='true'] > .ui-icon {
+  color: inherit;
+}
+.dg-cell[aria-selected='true']::after {
+  background: currentcolor;
+}
+
+/* ==== 一覧の表 ==== */
+.dt {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.dt th,
+.dt td {
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.dt .num {
+  text-align: right;
+}
+.dt thead th {
+  position: sticky;
+  top: -16px; /* .fleet-list の上の余白の分だけ上へ寄せ、見出しを端に付ける */
+  z-index: 1;
+  padding: 0;
+  background: var(--bg);
+  border-bottom-color: var(--line-strong);
+}
+.dt thead button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.dt thead th[aria-sort] button {
+  color: var(--text);
+  font-weight: 600;
+}
+.dt tbody tr {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .dt thead button:hover {
+    color: var(--text);
+  }
+  .dt tbody tr:hover {
+    background: var(--surface-2);
+  }
+}
+.dt tbody th {
+  padding: 0;
+}
+.dt tbody button {
+  min-height: 43px;
+  padding: 0 12px;
+  font-weight: 600;
+}
+.dt tbody tr.selected {
+  background: var(--accent-soft);
+}
+.dt tbody tr.selected button {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@container (max-width: 920px) {
+  .hide-wide {
+    display: none;
+  }
+}
+@container (max-width: 720px) {
+  .hide-mid {
+    display: none;
+  }
+}
+.dt-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+/* 電池の残量 */
+.bat-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  vertical-align: middle;
+}
+.bat-bar {
+  width: 64px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+.bat-fill {
+  height: 100%;
+  background: var(--text-3);
+}
+.bat-v {
+  min-width: 36px;
+  text-align: right;
+}
+.bat-cell.low .bat-fill {
+  background: var(--danger);
+}
+.bat-cell.low .bat-v {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+/* ==== 1 機の詳細 ==== */
+.drawer {
+  flex: none;
+  width: 360px;
+  overflow: auto;
+  padding: 12px 20px 24px;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+.drw-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.drw-head h2 {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.drw-nav {
+  display: flex;
+  margin-right: -12px;
+}
+.drw-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.drawer > .ui-btn {
+  width: 100%;
+}
+.drawer section {
+  margin-top: 24px;
+}
+.drawer h3 {
+  margin: 0 0 4px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+/* 9 演目での位置 */
+.fp-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.fp-list li {
+  display: grid;
+  gap: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.fp-list svg {
+  width: 100%;
+  height: auto;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.fp-dots {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.fp-self {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.fp-name {
+  font-weight: 600;
+}
+.fp-alt {
+  color: var(--text-2);
+}
+
+/* 整備の記録 */
+.drw-log {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.drw-log li {
+  display: grid;
+  grid-template-columns: 44px 16px 1fr;
+  gap: 8px;
+  padding: 7px 0;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+.drw-log time {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.drw-log .ui-icon {
+  margin-top: 3px;
+}
+.drw-log .done {
+  color: var(--ok);
+}
+.drw-log .found {
+  color: var(--warn);
+}
+.drw-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ==== 幅に合わせた並べ替え ==== */
+@media (max-width: 1000px) {
   .fleet-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 32px;
-    border-bottom: 1px solid var(--hair);
+    display: block;
+    padding-bottom: 10px;
+  }
+  .fl-filters {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .fl-filter {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-height: 56px;
+    padding: 0 4px;
+  }
+  .fl-count {
+    margin-top: 10px;
+  }
+  .drawer {
+    width: 340px;
+  }
+}
+
+@media (max-width: 760px) {
+  .fleet-main {
+    display: block;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .fleet-header {
     flex-wrap: wrap;
+    padding: 14px 16px 12px;
   }
-  .tb-seg {
-    display: flex;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid var(--hair);
-    border-radius: 8px;
-    padding: 2px;
-  }
-  .tb-seg button {
-    border: none;
-    background: transparent;
-    color: var(--text-2);
-    padding: 7px 14px;
-    border-radius: 6px;
-    font-size: 12px;
-    cursor: pointer;
-    font-family: var(--font-sans);
-    letter-spacing: 0.04em;
-    transition: all 0.15s;
-  }
-  .tb-seg button.on { background: var(--moon); color: #02030a; }
-  .tb-seg button:not(.on):hover { color: var(--text-0); }
-
-  .tb-search {
-    flex: 1;
-    max-width: 320px;
-    position: relative;
-  }
-  .tb-search input {
-    width: 100%;
-    padding: 9px 12px 9px 34px;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid var(--hair);
-    border-radius: 8px;
-    color: var(--text-0);
-    font-size: 12px;
-    font-family: var(--mono);
-    outline: none;
-    transition: border 0.15s;
-  }
-  .tb-search input:focus { border-color: var(--moon); }
-  .tb-search::before {
-    content: "";
-    position: absolute;
-    left: 12px; top: 50%;
-    transform: translateY(-50%);
-    width: 14px; height: 14px;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E") no-repeat;
-  }
-
-  .tb-filter {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 12px;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid var(--hair);
-    border-radius: 8px;
-    color: var(--text-1);
-    font-size: 12px;
-    cursor: pointer;
-    transition: all 0.15s;
-  }
-  .tb-filter:hover { background: rgba(255,255,255,0.06); }
-  .tb-filter.on { background: var(--moon-dim); border-color: var(--moon); color: #fff; }
-  .tb-count {
+  .fleet-header .ui-seg {
     margin-left: auto;
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--text-3);
-    letter-spacing: 0.08em;
   }
-
-  /* Fleet content area */
+  .fl-search {
+    order: 1;
+    width: 100%;
+    margin-left: 0;
+  }
+  .fleet-toolbar {
+    padding: 0 16px 10px;
+  }
+  .fl-filters {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .fl-filter-name {
+    font-size: var(--fs-sm);
+  }
   .fleet-body {
-    flex: 1;
-    overflow: hidden;
-    display: flex;
+    display: block;
   }
   .fleet-list {
-    flex: 1;
-    overflow: auto;
-    min-width: 0;
+    overflow: visible;
+    padding: 12px 16px max(24px, env(safe-area-inset-bottom, 0px));
   }
-
-  /* Grid view — 660 drone cells */
   .drone-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
-    gap: 4px;
-    padding: 20px 32px;
+    grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
   }
   .dg-cell {
-    aspect-ratio: 1;
-    border-radius: 6px;
-    border: 1px solid var(--hair);
-    background: rgba(255,255,255,0.02);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    position: relative;
-    transition: all 0.12s;
-    overflow: hidden;
+    padding: 0 6px;
   }
-  .dg-cell:hover {
-    border-color: var(--moon);
-    transform: scale(1.08);
-    z-index: 2;
+  .dg-cell > .ui-icon {
+    width: 14px;
+    height: 14px;
+    right: 5px;
   }
-  .dg-cell.selected {
-    border-color: var(--pink);
-    box-shadow: 0 0 0 2px rgba(255,105,180,0.3);
-  }
-  .dg-id {
-    font-family: var(--mono);
-    font-size: 9px;
-    color: var(--text-1);
-    letter-spacing: 0.04em;
-  }
-  .dg-bat {
-    font-family: "Poppins", sans-serif;
-    font-size: 8px;
-    color: var(--text-3);
-    margin-top: 2px;
-  }
-  .dg-status {
-    position: absolute;
-    top: 4px; right: 4px;
-    width: 6px; height: 6px;
-    border-radius: 50%;
-  }
-  .st-active { background: var(--ok); box-shadow: 0 0 4px var(--ok); }
-  .st-charging { background: var(--warn); }
-  .st-maint { background: var(--err); }
-  .st-standby { background: var(--text-3); }
-  .dg-cell.active { background: rgba(34,197,94,0.08); border-color: rgba(34,197,94,0.3); }
-  .dg-cell.charging { background: rgba(251,191,36,0.06); border-color: rgba(251,191,36,0.2); }
-  .dg-cell.maint { background: rgba(239,68,68,0.06); border-color: rgba(239,68,68,0.25); }
 
-  /* Table view */
+  /* 表は端まで使い、見出しをページの上に留める */
   .dt {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12px;
+    margin: 0 -12px;
+    width: calc(100% + 24px);
   }
   .dt thead th {
-    position: sticky; top: 0;
-    background: var(--panel);
-    color: var(--text-3);
-    font-family: "Poppins", sans-serif;
-    font-size: 9px;
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    padding: 12px 16px;
-    text-align: left;
-    font-weight: 500;
-    border-bottom: 1px solid var(--hair);
-    z-index: 1;
+    top: 0;
   }
-  .dt tbody tr {
-    border-bottom: 1px solid rgba(255,255,255,0.04);
-    cursor: pointer;
-    transition: background 0.08s;
+  .dt th,
+  .dt td {
+    padding: 0 8px;
   }
-  .dt tbody tr:hover { background: rgba(255,255,255,0.03); }
-  .dt tbody tr.selected { background: rgba(255,105,180,0.08); }
-  .dt td { padding: 11px 16px; color: var(--text-1); }
-  .dt td.mono { font-family: var(--mono); color: var(--text-0); font-size: 11.5px; letter-spacing: 0.04em; }
-  .dt td.num { font-variant-numeric: tabular-nums; text-align: right; }
-  .dt .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 9px;
-    border-radius: 100px;
-    font-size: 10px;
-    font-family: "Poppins", sans-serif;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+  .dt thead button,
+  .dt tbody button {
+    padding: 0 8px;
   }
-  .chip-ok { background: rgba(34,197,94,0.1); color: var(--ok); }
-  .chip-warn { background: rgba(251,191,36,0.1); color: var(--warn); }
-  .chip-err { background: rgba(239,68,68,0.1); color: var(--err); }
-  .chip-standby { background: rgba(255,255,255,0.05); color: var(--text-2); }
-  .chip-dot {
-    width: 5px; height: 5px; border-radius: 50%;
-    background: currentColor;
+  .dt .bat-bar {
+    width: 36px;
   }
 
-  .bat-cell { display: flex; align-items: center; gap: 8px; }
-  .bat-bar {
-    width: 60px; height: 4px;
-    background: rgba(255,255,255,0.08);
-    border-radius: 2px;
-    overflow: hidden;
-  }
-  .bat-fill { height: 100%; border-radius: 2px; transition: width 0.2s; }
-  .bat-v { font-variant-numeric: tabular-nums; font-size: 11px; color: var(--text-1); width: 38px; text-align: right; }
-
-  /* Detail drawer */
+  /* 詳細は下から重ねる。上に残った一覧をそのまま押して、次の機体に替えられる */
   .drawer {
-    width: 380px;
-    flex-shrink: 0;
-    background: var(--panel);
-    border-left: 1px solid var(--hair);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    width: auto;
+    height: 60dvh;
+    padding: 8px 16px max(24px, env(safe-area-inset-bottom, 0px));
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 14px 14px 0 0;
+    box-shadow: var(--shadow-2);
+    overscroll-behavior: contain;
+  }
+  .has-drawer {
+    padding-bottom: 60dvh;
+    scroll-padding-bottom: calc(60dvh + 8px);
+  }
+}
+
+@media (max-width: 360px) {
+  .fleet-header .ui-seg {
+    width: 100%;
+  }
+  .fleet-header .ui-seg > label {
+    flex: 1;
+  }
+  .fl-filter-name {
+    gap: 4px;
+    font-size: var(--fs-xs);
+  }
+  .fl-filter-name .ui-icon {
+    width: 16px;
+  }
+  /* 1 マスが 54px ほどになるので、番号と印がくっつかないように詰める */
+  .dg-cell {
+    padding: 0 5px;
+  }
+  .dg-id {
+    font-size: var(--fs-sm);
+  }
+  .dg-cell > .ui-icon {
+    right: 3px;
+  }
+  .dg-cell.active::after {
+    right: 7px;
+  }
+}
+
+/* 横向きの携帯など、高さが足りないとき：全体を 1 本で送り、詳細は右側に重ねる */
+@media (max-height: 500px) {
+  .fleet-main {
+    display: block;
     overflow: auto;
-    padding: 28px 24px 32px;
   }
-  .drw-close {
-    float: right;
-    background: transparent;
-    border: 1px solid var(--hair);
-    color: var(--text-2);
-    width: 28px; height: 28px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 14px;
+  .fleet-body {
+    display: block;
   }
-  .drw-close:hover { color: #fff; border-color: var(--hair-2); }
-  .drw-title {
-    font-family: var(--mono);
-    font-size: 22px;
-    letter-spacing: 0.04em;
-    color: var(--text-0);
-    margin-bottom: 4px;
+  .fleet-list {
+    overflow: visible;
   }
-  .drw-sub {
-    font-family: var(--mincho);
-    font-size: 13px;
-    color: var(--text-2);
-    letter-spacing: 0.06em;
+  .dt thead th {
+    top: 0;
   }
-  .drw-section { margin-top: 28px; }
-  .drw-sec-title {
-    font-family: "Poppins", sans-serif;
-    font-size: 9px;
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    color: var(--text-3);
-    margin-bottom: 12px;
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
+  .drawer {
+    position: fixed;
+    top: calc(var(--nav-h) + env(safe-area-inset-top, 0px));
+    left: auto;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    width: min(340px, 50vw);
+    height: auto;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
   }
-  .drw-sec-title .jp {
-    font-family: var(--mincho);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    text-transform: none;
-    color: var(--text-2);
+  .has-drawer {
+    padding-right: min(340px, 50vw);
+    padding-bottom: 0;
+    scroll-padding-bottom: 8px;
   }
-  .drw-row {
-    display: flex;
-    justify-content: space-between;
-    padding: 10px 0;
-    border-bottom: 1px solid rgba(255,255,255,0.04);
-    font-size: 12px;
-  }
-  .drw-row:last-child { border: 0; }
-  .drw-row .l { color: var(--text-2); }
-  .drw-row .v { color: var(--text-0); font-family: var(--mono); letter-spacing: 0.03em; }
-  .drw-big {
-    font-family: "Poppins", sans-serif;
-    font-size: 36px;
-    font-weight: 300;
-    color: var(--text-0);
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-  }
-  .drw-big .u { font-size: 14px; color: var(--text-3); margin-left: 4px; }
-  .drw-actions {
-    margin-top: 24px;
-    display: flex;
-    gap: 8px;
+  /* 詳細の分だけ狭くなるので、携帯の縦向きと同じ並べ方にする */
+  .has-drawer .fleet-header {
     flex-wrap: wrap;
   }
-  .drw-btn {
-    padding: 9px 14px;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid var(--hair);
-    color: var(--text-1);
-    border-radius: 8px;
-    font-size: 11.5px;
-    cursor: pointer;
-    font-family: var(--font-sans);
-    letter-spacing: 0.06em;
-    transition: all 0.15s;
+  .has-drawer .fleet-header .ui-seg {
+    margin-left: auto;
   }
-  .drw-btn:hover { background: rgba(49,169,199,0.12); border-color: var(--moon); color: #fff; }
-  .drw-btn.primary { background: var(--moon); color: #02030a; border-color: var(--moon); font-weight: 500; }
-  .drw-btn.primary:hover { filter: brightness(1.08); }
-  .drw-btn.danger:hover { background: rgba(239,68,68,0.15); border-color: var(--err); color: var(--err); }
-  /* 観賞ページへ移る導線。他の操作（模擬）と違い実際に画面が変わるので、詳細の先頭に大きく置く */
-  .drw-pov {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-top: 16px;
-    min-height: 44px;
-    padding: 10px 14px;
-    font-size: 13px;
-    color: #fff;
-    text-decoration: none;
-    border-color: var(--moon);
-    background: rgba(49,169,199,0.12);
+  .has-drawer .fl-search {
+    order: 1;
+    width: 100%;
+    margin-left: 0;
   }
-  .drw-pov-sub { font-size: 11px; color: var(--text-2); letter-spacing: 0.02em; }
-  .drw-pov:focus-visible, .drw-btn:focus-visible { outline: 2px solid var(--moon); outline-offset: 2px; }
+  .has-drawer .fl-filters {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
 
-  .maint-log {
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--text-2);
-    line-height: 1.8;
+/* ==== 端末が色を置き換える設定（ハイコントラスト） ====
+   塗りは地の色に置き換わって消えるので、稼働中の点と電池の帯をシステムの色で塗り直す */
+@media (forced-colors: active) {
+  .dg-cell.active::after {
+    background: CanvasText;
   }
-  .maint-log .t { color: var(--text-3); margin-right: 8px; }
-  .maint-log .ok { color: var(--ok); }
-  .maint-log .warn { color: var(--warn); }
-
-  /* map-ish visual of drone formation assignment */
-  .assign-mini {
-    position: relative;
-    height: 140px;
-    margin-top: 6px;
-    background: radial-gradient(ellipse at center, rgba(49,169,199,0.08), transparent 70%);
-    border: 1px solid var(--hair);
-    border-radius: 8px;
-    overflow: hidden;
+  .bat-bar {
+    border: 1px solid CanvasText;
   }
-  .assign-mini .pt {
-    position: absolute;
-    width: 3px; height: 3px;
-    border-radius: 50%;
-    background: rgba(255,255,255,0.4);
-    transform: translate(-50%, -50%);
+  .bat-fill,
+  .bat-cell.low .bat-fill {
+    background: CanvasText;
   }
-  .assign-mini .pt.self {
-    width: 10px; height: 10px;
-    background: var(--pink);
-    box-shadow: 0 0 8px var(--pink);
-    z-index: 2;
-  }
-
-/* ==== Responsive (mobile / tablet) ====
-   ページの CSS は route の遅延読込で共通 CSS より後に読まれる。
-   モバイル用の上書きは同じファイルの末尾に置き、上の基本指定より後に来るようにする */
-@media (max-width: 860px) {
-  .fleet-header { padding: 14px 14px 12px; flex-direction: column; gap: 12px; align-items: flex-start; }
-  .fh-kpis { gap: 16px; flex-wrap: wrap; }
-  .kpi-value { font-size: 20px; }
-  .fleet-toolbar { padding: 10px 14px; gap: 6px; flex-wrap: wrap; }
-  .tb-search { max-width: none; width: 100%; }
-  .fleet-body { flex-direction: column; }
-  .drone-grid { padding: 12px 14px; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); }
-  .drawer { width: 100% !important; }
 }

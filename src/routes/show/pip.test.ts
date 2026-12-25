@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hudLayout, MENU_H } from './components/hudLayout';
 import {
   COMPACT_MAX_WIDTH,
   createPipBudget,
@@ -25,52 +26,85 @@ describe('maxPipsFor', () => {
 });
 
 describe('pipLayout', () => {
-  it('places 4 PiPs on the right at 1280x720 without overlaps or leaving the safe area', () => {
-    const rects = pipLayout({ width: 1280, height: 720, count: 4, tweaksOpen: false });
-    expect(rects).toHaveLength(4);
-    for (const r of rects) {
-      expect(r.x).toBeGreaterThanOrEqual(336); // 左の演目カードにかけない
-      expect(r.x + r.w).toBeLessThanOrEqual(1280);
-      expect(r.y).toBeGreaterThanOrEqual(112); // 上部ナビにかけない
-      expect(r.y + r.h).toBeLessThanOrEqual(720 - 310); // 視点の表示・再生操作・演目バーにかけない
-      expect(r.w / r.h).toBeCloseTo(16 / 9, 1);
-    }
+  /** 画面の大きさから、実際にページが使う範囲（部品の寸法つき）で並べる */
+  const place = (
+    width: number,
+    height: number,
+    count: number,
+    over: Partial<Parameters<typeof hudLayout>[0]> = {}
+  ) => {
+    const layout = hudLayout({ width, height, settingsOpen: false, ...over });
+    return { layout, rects: pipLayout({ count, area: layout.pips }) };
+  };
+  const expectApart = (rects: readonly PipRect[]) => {
     for (let i = 0; i < rects.length; i++)
       for (let j = i + 1; j < rects.length; j++) expect(overlaps(rects[i]!, rects[j]!)).toBe(false);
-    // 読む順: 1 つ目が左上、2 つ目がその右
+  };
+
+  it('places 4 PiPs on the right at 1280x720 without overlaps or leaving the safe area', () => {
+    const { layout, rects } = place(1280, 720, 4);
+    expect(rects).toHaveLength(4);
+    for (const r of rects) {
+      expect(r.x).toBeGreaterThanOrEqual(1280 / 2); // 舞台の中央から左にはかけない
+      expect(r.x + r.w).toBeLessThanOrEqual(1280);
+      expect(r.y).toBeGreaterThanOrEqual(MENU_H); // 上のメニューにかけない
+      expect(r.y + r.h).toBeLessThanOrEqual(720 - layout.barHeight); // 操作欄にかけない
+      expect(r.w / r.h).toBeCloseTo(16 / 9, 1);
+    }
+    expectApart(rects);
+  });
+
+  it('uses a single column when there is room', () => {
+    const { rects } = place(1920, 1080, 4);
+    expect(new Set(rects.map((r) => r.x)).size).toBe(1);
+    // 読む順: 上から下へ
+    expect(rects.map((r) => r.y)).toEqual([...rects.map((r) => r.y)].sort((a, b) => a - b));
+  });
+
+  it('falls back to two columns in reading order when the stage is low', () => {
+    const { rects } = place(844, 390, 4);
+    expect(rects).toHaveLength(4);
+    expectApart(rects);
+    // 1 つ目が左上、2 つ目がその右、3 つ目が次の行
     expect(rects[0]!.x).toBeLessThan(rects[1]!.x);
     expect(rects[0]!.y).toBe(rects[1]!.y);
     expect(rects[2]!.y).toBeGreaterThan(rects[0]!.y);
   });
 
-  it('uses a single column when there is room', () => {
-    const rects = pipLayout({ width: 1920, height: 1080, count: 4, tweaksOpen: false });
-    expect(new Set(rects.map((r) => r.x)).size).toBe(1);
+  it('moves left of the open settings column', () => {
+    const { layout, rects } = place(1440, 900, 2, { settingsOpen: true });
+    expect(rects).toHaveLength(2);
+    for (const r of rects) expect(r.x + r.w).toBeLessThanOrEqual(1440 - layout.settingsSize);
   });
 
-  it('moves left of the open settings panel', () => {
-    const rects = pipLayout({ width: 1440, height: 900, count: 2, tweaksOpen: true });
-    for (const r of rects) expect(r.x + r.w).toBeLessThanOrEqual(1440 - 36 - 280);
-  });
-
-  it('lays out a compact row above the transport on phones', () => {
-    const rects = pipLayout({ width: 375, height: 667, count: 2, tweaksOpen: false });
+  it('lays out a compact row above the control bar on phones', () => {
+    const { layout, rects } = place(375, 667, 2);
     expect(rects).toHaveLength(2);
     expect(rects[0]!.y).toBe(rects[1]!.y);
     for (const r of rects) {
-      expect(r.x).toBeGreaterThanOrEqual(16);
-      expect(r.x + r.w).toBeLessThanOrEqual(375 - 16);
-      expect(r.y + r.h).toBeLessThanOrEqual(667 - 216);
+      expect(r.x).toBeGreaterThanOrEqual(12);
+      expect(r.x + r.w).toBeLessThanOrEqual(375 - 12);
+      expect(r.y + r.h).toBeLessThanOrEqual(667 - layout.barHeight);
     }
-    expect(overlaps(rects[0]!, rects[1]!)).toBe(false);
+    expectApart(rects);
+  });
+
+  it('always leaves room for the drone controls above the bar on phones', () => {
+    const { layout, rects } = place(375, 667, 2);
+    // 機体を送る操作の列は高さ 44px。視点を変えても小窓が動かないよう、出ていないときも空けておく
+    for (const r of rects) expect(r.y + r.h).toBeLessThanOrEqual(667 - layout.barHeight - 44);
+  });
+
+  it('moves above the open settings sheet', () => {
+    const { layout, rects } = place(375, 667, 2, { settingsOpen: true });
+    expect(rects).toHaveLength(2);
+    for (const r of rects) expect(r.y + r.h).toBeLessThanOrEqual(667 - layout.settingsSize);
   });
 
   it('returns fewer (or no) rects when the screen is too small', () => {
-    expect(pipLayout({ width: 667, height: 375, count: 2, tweaksOpen: false })).toEqual([]);
-    expect(
-      pipLayout({ width: 1280, height: 420, count: 4, tweaksOpen: false }).length
-    ).toBeLessThan(4);
-    expect(pipLayout({ width: 1280, height: 720, count: 0, tweaksOpen: false })).toEqual([]);
+    expect(place(480, 200, 2).rects).toEqual([]);
+    expect(place(1280, 300, 4).rects.length).toBeLessThan(4);
+    expect(place(1280, 720, 0).rects).toEqual([]);
   });
 });
 
@@ -157,6 +191,15 @@ describe('createPipBudget', () => {
     feed(b, 16.7, 10, t, 1);
     // 要求 1 の上限段（3）に収めてから 1 段戻すので、1 つ描ける
     expect(b.current(1).allowed).toBe(1);
+  });
+
+  it('judges a very slow device by time instead of waiting for 60 frames', () => {
+    const b = createPipBudget({ warmupMs: 0 }, 0);
+    // 200ms ずつなら 15 枚（3 秒）で 1 段
+    feed(b, 200, 14, 0);
+    expect(b.level).toBe(0);
+    feed(b, 200, 1, 2800);
+    expect(b.level).toBe(1);
   });
 
   it('does nothing when no PiP is requested', () => {

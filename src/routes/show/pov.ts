@@ -1,11 +1,5 @@
 import { CAMERA_MODES, type CameraMode } from './types';
 
-export const CAMERA_META: Readonly<Record<CameraMode, { jp: string; en: string; desc: string }>> = {
-  orbit: { jp: '観客', en: 'Orbit', desc: 'ドラッグで回転、ホイール / ピンチで距離' },
-  drone: { jp: '機体目線', en: 'Drone cam', desc: '機体のカメラから編隊を見る。ドラッグで見回し' },
-  fly: { jp: '360°', en: 'Fly-around', desc: '編隊のまわりを自動で一周する' },
-};
-
 export function nextCameraMode(mode: CameraMode): CameraMode {
   const i = CAMERA_MODES.indexOf(mode);
   return CAMERA_MODES[(i + 1) % CAMERA_MODES.length]!;

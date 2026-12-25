@@ -11,6 +11,12 @@ interface AudioContextCtor {
   new (): AudioContext;
 }
 
+/**
+ * 読み込みの結果。unsupported = 音を扱えないブラウザ、unreadable = 音源として読めないファイル、
+ * stale = 待つ間に別の音源を選び直したか、ページを離れた（何もしなくてよい）
+ */
+export type LoadResult = AudioMeta | 'unsupported' | 'unreadable' | 'stale';
+
 const WAVEFORM_SAMPLES = 200;
 
 function downsamplePeaks(channel: Float32Array, n: number): number[] {
@@ -30,20 +36,20 @@ function downsamplePeaks(channel: Float32Array, n: number): number[] {
 }
 
 /**
- * Web Audio API loader + scrubable playback for an uploaded audio file.
- * The hook owns the AudioContext and the active BufferSource; callers control
- * play/stop/seek via the returned API. State changes are caller-driven so the
- * loop in ChoreographyPage stays the master clock.
+ * 音源の読み込みと再生（Web Audio API）。いつ・どこから鳴らすかは呼ぶ側が決める。
+ * 時刻の基準は usePlayback の時計で、ここでは持たない。
  */
 export function useAudio(): {
   audio: AudioMeta | null;
-  load: (file: File) => Promise<AudioMeta | null>;
+  load: (file: File) => Promise<LoadResult>;
   clear: () => void;
   startAt: (offset: number) => void;
   stop: () => void;
 } {
   const ctxRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
+  /** 読み込みの通し番号。長い曲は読むのに数秒かかるので、最後に選んだ物だけを使う */
+  const turnRef = useRef(0);
   const [audio, setAudio] = useState<AudioMeta | null>(null);
 
   const stop = useCallback(() => {
@@ -51,27 +57,30 @@ export function useAudio(): {
       try {
         sourceRef.current.stop();
       } catch {
-        /* already stopped */
+        /* もう止まっている */
       }
       try {
         sourceRef.current.disconnect();
       } catch {
-        /* already disconnected */
+        /* もう外れている */
       }
       sourceRef.current = null;
     }
   }, []);
 
-  const load = useCallback(async (file: File): Promise<AudioMeta | null> => {
-    if (!ctxRef.current) {
-      const Ctor =
-        (window.AudioContext as AudioContextCtor | undefined) ??
-        (window as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
-      if (!Ctor) return null;
-      ctxRef.current = new Ctor();
-    }
-    const arrayBuf = await file.arrayBuffer();
-    const buffer = await ctxRef.current.decodeAudioData(arrayBuf);
+  const load = useCallback(async (file: File): Promise<LoadResult> => {
+    const Ctor =
+      (window.AudioContext as AudioContextCtor | undefined) ??
+      (window as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
+    if (!Ctor) return 'unsupported';
+    const ctx = (ctxRef.current ??= new Ctor());
+    const turn = ++turnRef.current;
+    const buffer = await file
+      .arrayBuffer()
+      .then((data) => ctx.decodeAudioData(data))
+      .catch(() => null);
+    if (turn !== turnRef.current) return 'stale';
+    if (!buffer) return 'unreadable';
     const channel = buffer.getChannelData(0);
     const samples = downsamplePeaks(channel, WAVEFORM_SAMPLES);
     const meta: AudioMeta = { name: file.name, duration: buffer.duration, samples, buffer };
@@ -96,11 +105,21 @@ export function useAudio(): {
   );
 
   const clear = useCallback(() => {
+    turnRef.current++;
     stop();
     setAudio(null);
   }, [stop]);
 
-  useEffect(() => () => stop(), [stop]);
+  // 開いたままの AudioContext は音声の装置をつかみ続け、数にも上限がある。ページを離れるときに閉じる
+  useEffect(
+    () => () => {
+      turnRef.current++;
+      stop();
+      void ctxRef.current?.close();
+      ctxRef.current = null;
+    },
+    [stop]
+  );
 
   return { audio, load, clear, startAt, stop };
 }

@@ -1,25 +1,41 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { droneIdFromIndex, stepDroneIndex } from '~/lib/droneId';
-import { DRONE_COUNT, FORMATIONS, TOTAL_TIME } from '~/lib/formations';
+import { fileStamp } from '~/hooks/download';
 import { useLatestRef } from '~/hooks/useLatestRef';
 import { usePersistedState } from '~/hooks/usePersistedState';
 import { useToast } from '~/hooks/useToast';
+import { droneIdFromIndex } from '~/lib/droneId';
+import { DRONE_COUNT, FORMATIONS, TOTAL_TIME } from '~/lib/formations';
 import type { PaletteKey, SkyKey } from '~/types/formations';
+import type { WebglFailure } from './browser';
 import { ChromeTop } from './components/ChromeTop';
+import { DroneStrip } from './components/DroneStrip';
+import { hudLayout, toastPlace, type ToastPlace } from './components/hudLayout';
 import { KeyboardHints } from './components/KeyboardHints';
-import { NowPlayingCard } from './components/NowPlayingCard';
 import { PipViews } from './components/PipViews';
-import { ProgrammeBar } from './components/ProgrammeBar';
+import type { ShortcutCommand } from './components/shortcuts';
+import { createStore } from './components/store';
 import { TransportBar } from './components/TransportBar';
 import { TweaksPanel } from './components/TweaksPanel';
+import { useDroneViews } from './components/useDroneViews';
+import { useFullscreen } from './components/useFullscreen';
+import { useHudVisibility } from './components/useHudVisibility';
+import { useShortcuts } from './components/useShortcuts';
+import { useViewport } from './components/useViewport';
 import { WebglNotice } from './components/WebglNotice';
-import type { WebglFailure } from './browser';
 import { useAmbientMusic } from './hooks/useAmbientMusic';
 import { type ShowHandle, useDroneShow } from './hooks/useDroneShow';
 import { MAX_PIPS, maxPipsFor, pipLayout, pipLevel } from './pip';
-import { CAMERA_META, nextCameraMode, pickPovDrone } from './pov';
-import { isPrefs, prefsReducer, withDefaults } from './prefs';
+import { nextCameraMode } from './pov';
+import { isPrefs, PREFS_VERSION, prefsReducer, type SavedPrefs, withDefaults } from './prefs';
 import {
   type CameraMode,
   DEFAULT_PREFS,
@@ -32,56 +48,78 @@ import {
   type SpeedStep,
   type ToggleKey,
 } from './types';
-import { fmtTime, nearestSpeed } from './utils';
+import { fmtSpeed, nearestSpeed } from './utils';
 import { parseViewParams, writeViewParams } from './viewParams';
 import './show.css';
 
-const INITIAL_HUD: HudInfo = { time: 0, alt: 0, wind: 0, frame: 0, fps: 0, dpr: 1 };
-
-const droneId = droneIdFromIndex;
 const NO_PIPS: readonly PipView[] = [];
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
-function useViewportSize() {
-  const [size, setSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
-  useEffect(() => {
-    const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight });
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-  return size;
+const PREFS_KEY = 'astra-flock-prefs';
+/** 一度だけ出す案内のうち、もう出したもの */
+interface Told {
+  /** 舞台の触り方 */
+  stage?: boolean;
+  /** 機体に乗ったときの、戻り方 */
+  ride?: boolean;
+}
+const isTold = (v: unknown): v is Told => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** 「動きを減らす」設定の人が初めて開いたときは、自動の回転を切っておく。自分で入れたら、その設定を保つ */
+function startsStill(): boolean {
+  if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
+  try {
+    return localStorage.getItem(PREFS_KEY) === null;
+  } catch {
+    return true;
+  }
 }
 
 export function ShowPage() {
-  const canvasRootRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
+  /** 設定を開くのに押したボタン。閉じたらフォーカスを返す */
+  const openerRef = useRef<HTMLElement | null>(null);
+  const [canvasRoot, setCanvasRoot] = useState<HTMLDivElement | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   // ?pov= と ?pip= は最初の 1 回だけ読む。以後は画面の状態から URL へ書き戻す（共有用）
   const [urlView] = useState(() => parseViewParams(searchParams));
   const { show: showToast } = useToast();
 
-  // Prefs: localStorage + URL params (URL > localStorage > default)
-  const [persistedPrefs, setPersistedPrefs] = usePersistedState<ShowPrefs>(
-    'astra-flock-prefs',
+  // ---- 設定（URL > 保存した値 > 既定） ----
+  const [persistedPrefs, setPersistedPrefs] = usePersistedState<SavedPrefs>(
+    PREFS_KEY,
     DEFAULT_PREFS,
     isPrefs
   );
-
-  const initial = useMemo<ShowPrefs>(() => {
+  const [saved] = useState<ShowPrefs>(() => {
+    const p = withDefaults(persistedPrefs);
+    return {
+      ...p,
+      rotate: p.rotate && !startsStill(),
+      // 乗っていた機体までは保存しないので、機体目線では始めない（知らない機体に乗ってしまう）
+      camera: p.camera === 'drone' ? 'orbit' : p.camera,
+    };
+  });
+  const [initial] = useState<ShowPrefs>(() => {
     const sp = parseFloat(searchParams.get('speed') ?? '');
     const speedFromUrl: SpeedStep | null = Number.isFinite(sp) && sp > 0 ? nearestSpeed(sp) : null;
     return {
-      ...withDefaults(persistedPrefs),
+      ...saved,
       ...(speedFromUrl !== null ? { speed: speedFromUrl } : {}),
       ...(urlView.pov !== null ? { camera: 'drone' as const } : {}),
     };
-    // intentionally only seed once; subsequent edits flow through dispatch
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
   const [prefs, dispatch] = useReducer(prefsReducer, initial);
   const prefsRef = useLatestRef(prefs);
-
+  /** 利用者が速さを選んだか。選ぶまでは、URL（?speed=）の速さを保存しない */
+  const speedChosen = useRef(false);
   useEffect(() => {
-    setPersistedPrefs(prefs);
-  }, [prefs, setPersistedPrefs]);
+    const speed = speedChosen.current ? prefs.speed : saved.speed;
+    setPersistedPrefs({ ...prefs, speed, v: PREFS_VERSION });
+  }, [prefs, saved, setPersistedPrefs]);
+  /** 操作が無いとき、操作欄を自動で隠すか */
+  const [autoHide, setAutoHide] = usePersistedState('astra-flock-hud-autohide', true, isBool);
 
   // 描画が間に合わないときの自動軽量モード。今回の表示だけの状態で、保存はしない
   // （一時的に重かっただけで、次回以降もずっと画質を落としたままにしないため）
@@ -90,17 +128,15 @@ export function ShowPage() {
   const effectiveLiteRef = useLatestRef(effectiveLite);
   const effectivePrefs = useMemo(() => ({ ...prefs, lite: effectiveLite }), [prefs, effectiveLite]);
 
-  const initialFormationIndex = useMemo(() => {
+  // ---- 舞台のループが毎フレーム読む生の状態 ----
+  const [initialAct] = useState(() => {
     const f = parseInt(searchParams.get('f') ?? '', 10);
     return Number.isInteger(f) && f >= 0 && f < FORMATIONS.length ? f : 0;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // ---- Three.js のループが毎フレーム読む生の状態 ----
+  });
   const stateRef = useRef<ShowState>({
     ...initial,
-    formationIndex: initialFormationIndex,
-    showTime: FORMATIONS[initialFormationIndex]!.start + 0.01,
+    formationIndex: initialAct,
+    showTime: FORMATIONS[initialAct]!.start + 0.01,
     playing: true,
     povIndex: urlView.pov ?? -1,
     pips: NO_PIPS,
@@ -110,74 +146,170 @@ export function ShowPage() {
   }, [effectivePrefs]);
 
   // ---- ループから戻ってくる表示用の状態 ----
-  const [formationIndex, setFormationIndex] = useState(initialFormationIndex);
+  // 約 5 回/秒 変わる値は state にせず store に置き、使う部品だけが描き直す
+  const [hud] = useState(() =>
+    createStore<HudInfo>({ time: FORMATIONS[initialAct]!.start, fps: 0, dpr: 1 })
+  );
+  /** 舞台が最初の 1 コマを描いたか */
+  const [stageDrawn, setStageDrawn] = useState(false);
+  const onHudTick = useCallback(
+    (info: HudInfo) => {
+      hud.set(info);
+      setStageDrawn(true);
+    },
+    [hud]
+  );
+  const [pipCoords] = useState(() => createStore<readonly DroneCoord[]>([]));
+  const [formationIndex, setFormationIndex] = useState(initialAct);
   const [playing, setPlaying] = useState(true);
-  const [hud, setHud] = useState<HudInfo>(INITIAL_HUD);
   const [webglFailure, setWebglFailure] = useState<WebglFailure | null>(null);
   useEffect(() => {
     stateRef.current.playing = playing;
   }, [playing]);
 
-  // ---- 機体目線で乗る機体 ----
-  const [povIndex, setPovIndex] = useState(urlView.pov ?? -1);
-  const povIndexRef = useLatestRef(povIndex);
-  /** 小窓で見たい機体（利用者が選んだ順）。表示できる数は画面幅・軽量モード・負荷で下の pipViews が決める */
-  const [pipList, setPipList] = useState<number[]>(() =>
-    urlView.pips.filter((i) => i !== urlView.pov)
-  );
-  const pipListRef = useLatestRef(pipList);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  // ---- 部品の置き方 ----
+  const viewport = useViewport(probeRef);
+  const layout = useMemo(() => hudLayout({ ...viewport, settingsOpen }), [viewport, settingsOpen]);
+
+  // ---- 操作欄の出し入れ ----
+  // 消えるまでの時間は、舞台が描けてから数える（用意に時間のかかる端末で、見つける前に消えないように）
+  const visibility = useHudVisibility({
+    rootRef,
+    hold: !autoHide || !stageDrawn || !playing || settingsOpen || helpOpen || webglFailure !== null,
+  });
+  const { mode: hudMode, toggle: toggleHudMode, reveal: revealHud, isWakeTap } = visibility;
+  const toldHowToShow = useRef(false);
+  const toggleHud = useCallback(() => {
+    if (hudMode === 'shown') {
+      setSettingsOpen(false);
+      // 見えなくなった部品にフォーカスを残さない
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && rootRef.current?.contains(active)) active.blur();
+      openerRef.current = null;
+      if (!toldHowToShow.current) {
+        toldHowToShow.current = true;
+        showToast('画面を押すか H キーで、操作欄が戻ります');
+      }
+    }
+    toggleHudMode();
+  }, [hudMode, toggleHudMode, showToast]);
+
+  // ---- 視点と小窓 ----
+  const maxPips = maxPipsFor({ lite: effectiveLite, width: viewport.width });
+  const setCamera = useCallback((value: CameraMode) => dispatch({ type: 'camera', value }), []);
+  const currentAct = useCallback(() => stateRef.current.formationIndex, []);
+  const { povIndex, pips, changeCamera, ride, step, other, addPip, removePip, promotePip } =
+    useDroneViews({
+      urlView,
+      camera: prefs.camera,
+      setCamera,
+      currentAct,
+      maxPips,
+      lite: effectiveLite,
+      notify: showToast,
+    });
   useEffect(() => {
     stateRef.current.povIndex = povIndex;
   }, [povIndex]);
-  const pickPov = useCallback((exclude: number) => {
-    const targets = FORMATIONS[stateRef.current.formationIndex]?.targets ?? FORMATIONS[0]!.targets;
-    const next = pickPovDrone(targets, exclude);
-    setPovIndex(next);
-    return next;
-  }, []);
-  const setCamera = useCallback(
-    (mode: CameraMode) => {
-      if (mode === 'drone' && povIndexRef.current < 0) pickPov(-1);
-      dispatch({ type: 'camera', value: mode });
-    },
-    [pickPov, povIndexRef]
-  );
   const cycleCamera = useCallback(
-    () => setCamera(nextCameraMode(prefsRef.current.camera)),
-    [setCamera, prefsRef]
+    () => changeCamera(nextCameraMode(prefsRef.current.camera)),
+    [changeCamera, prefsRef]
   );
-  const nextPov = useCallback(() => {
-    const id = pickPov(povIndexRef.current);
-    if (prefsRef.current.camera !== 'drone') dispatch({ type: 'camera', value: 'drone' });
-    showToast(`${droneId(id)} の目線に切り替えました`);
-  }, [pickPov, showToast, povIndexRef, prefsRef]);
-  // 保存された設定が機体目線なら、起動時に乗る機体を決める（URL で指定されていればそれに乗る）
+  const backToOrbit = useCallback(() => setCamera('orbit'), [setCamera]);
+
+  const pipViews = useMemo<readonly PipView[]>(() => {
+    const wanted = pips.slice(0, maxPips);
+    if (wanted.length === 0 || webglFailure !== null) return NO_PIPS;
+    const rects = pipLayout({ count: wanted.length, area: layout.pips });
+    return rects.map((rect, k) => ({ index: wanted[k]!, rect }));
+  }, [pips, maxPips, layout, webglFailure]);
   useEffect(() => {
-    if (initial.camera === 'drone' && urlView.pov === null) pickPov(-1);
-    if (urlView.invalidPov !== null) {
-      showToast(
-        `「${urlView.invalidPov}」に当たる機体がありません（AS-001〜${droneId(DRONE_COUNT - 1)}）`
-      );
+    stateRef.current.pips = pipViews;
+  }, [pipViews]);
+  // 負荷による小窓の間引きの段。0 は間引きなし
+  const [pipBudgetLevel, setPipBudgetLevel] = useState(0);
+  const { allowed, interval } = pipLevel(pipBudgetLevel, pipViews.length);
+  const shownPips = useMemo(() => pipViews.slice(0, allowed), [pipViews, allowed]);
+  useToastPlace(
+    toastPlace({
+      ...viewport,
+      layout,
+      droneView: prefs.camera === 'drone',
+      pips: shownPips.map((view) => view.rect),
+    })
+  );
+  const pipNotice = useMemo(() => {
+    if (pips.length === 0) return null;
+    if (effectiveLite) return '軽量モードのため小窓は表示していません';
+    if (pips.length > maxPips) return `この画面幅では小窓は ${String(maxPips)} つまでです`;
+    if (pipViews.length < pips.length)
+      return pipViews.length === 0
+        ? '画面が狭いため小窓を表示できません'
+        : `画面が狭いため小窓を ${String(pipViews.length)} つだけ表示しています`;
+    if (allowed < pipViews.length)
+      return `描画が重いため小窓を ${String(allowed)} つに減らしています`;
+    if (interval > 1) return '描画が重いため小窓の更新を間引いています';
+    return null;
+  }, [pips.length, effectiveLite, maxPips, pipViews.length, allowed, interval]);
+  // 負荷で小窓が減ったときだけ知らせる（間隔を間引くだけなら見た目はほぼ変わらないので黙る）
+  const lastAllowedRef = useRef(allowed);
+  useEffect(() => {
+    if (allowed < lastAllowedRef.current && allowed < pipViews.length) {
+      showToast(`描画が重いため小窓を ${String(allowed)} つに減らしました`);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    lastAllowedRef.current = allowed;
+  }, [allowed, pipViews.length, showToast]);
 
-  /** 指定した機体に乗る。小窓に同じ機体があれば、同じ映像が 2 つにならないよう外す */
-  const ridePov = useCallback(
-    (index: number) => {
-      setPovIndex(index);
-      setPipList((list) => (list.includes(index) ? list.filter((i) => i !== index) : list));
-      if (prefsRef.current.camera !== 'drone') dispatch({ type: 'camera', value: 'drone' });
+  // ---- 舞台 ----
+  const handleRef = useRef<ShowHandle | null>(null);
+  const onAutoLite = useCallback(() => {
+    setAutoLite(true);
+    showToast('描画が重いため、今回の表示だけ軽量モードにしました（設定で戻せます）');
+  }, [showToast]);
+  // ---- 一度だけ出す案内 ----
+  const [told, setTold] = usePersistedState<Told>('astra-flock-told', {}, isTold);
+  const toldRef = useLatestRef(told);
+  useEffect(() => {
+    // 舞台が見えてから。ほかの知らせが出る開き方（機体の指定）では譲り、次に開いたときに出す
+    if (!stageDrawn || toldRef.current.stage) return;
+    if (urlView.pov !== null || urlView.invalidPov !== null) return;
+    setTold((t) => ({ ...t, stage: true }));
+    showToast('機体を押すとその目線に、ドラッグで向きが変わります');
+  }, [stageDrawn, urlView, setTold, showToast, toldRef]);
+  const onPickDrone = useCallback(
+    (index: number, { add }: { add: boolean }) => {
+      // 消えていた操作欄を呼び戻すためのタップで、機体に乗ってしまわないようにする
+      if (isWakeTap()) return;
+      if (add) {
+        addPip(index);
+        return;
+      }
+      ride(index);
+      if (toldRef.current.ride) return;
+      setTold((t) => ({ ...t, ride: true }));
+      showToast(`${droneIdFromIndex(index)} の目線です。× で観客席に戻ります`);
     },
-    [prefsRef]
+    [addPip, isWakeTap, ride, setTold, showToast, toldRef]
   );
-  /** ID 順に前後の機体へ */
-  const stepPov = useCallback(
-    (dir: 1 | -1) => ridePov(stepDroneIndex(povIndexRef.current, dir)),
-    [ridePov, povIndexRef]
-  );
+  const showOptions = {
+    stateRef,
+    handleRef,
+    onFormationChange: setFormationIndex,
+    onHudTick,
+    onAutoLite,
+    onUnavailable: setWebglFailure,
+    onPickDrone,
+    onPipLevel: setPipBudgetLevel,
+    onPipCoords: pipCoords.set,
+    // 部品で隠れる幅。その分だけ舞台の中心を左上へずらす
+    stageInset: layout.stageInset,
+  };
+  useDroneShow(canvasRoot, showOptions);
 
-  // ---- アンビエント音楽（端末で生成。初めて ON にしたときだけコードを読み込む） ----
+  // ---- アンビエント音楽（端末で生成。初めて入れたときだけコードを読み込む） ----
   const music = useAmbientMusic({
     enabled: prefs.music,
     volume: prefs.volume,
@@ -189,448 +321,258 @@ export function ShowPage() {
     if (!prefsRef.current.music) music.start();
     dispatch({ type: 'toggle', key: 'music' });
   }, [music, prefsRef]);
-  const onVolumeChange = useCallback((value: number) => dispatch({ type: 'volume', value }), []);
-
-  const handleRef = useRef<ShowHandle | null>(null);
-  const onAutoLite = useCallback(() => {
-    setAutoLite(true);
-    showToast('描画が重いため、今回の表示だけ軽量モードに切り替えました（設定パネルで戻せます）');
-  }, [showToast]);
-  const onUnavailable = useCallback((failure: WebglFailure) => setWebglFailure(failure), []);
-
-  const onPickDrone = useCallback(
-    (index: number, opts: { add: boolean }) => {
-      if (opts.add) addPipRef.current(index);
-      else ridePov(index);
-    },
-    [ridePov]
-  );
-  // 負荷による小窓の間引きの段。0 は間引きなし
-  const [pipBudgetLevel, setPipBudgetLevel] = useState(0);
-  const [pipCoords, setPipCoords] = useState<DroneCoord[]>([]);
-  // addPip は下で小窓の上限が決まってから作るので、ref 経由で渡す
-  const addPipRef = useRef<(index: number) => void>(() => undefined);
-
-  useDroneShow(canvasRootRef.current, {
-    stateRef,
-    onFormationChange: setFormationIndex,
-    onHudTick: setHud,
-    onAutoLite,
-    onUnavailable,
-    handleRef,
-    onPickDrone,
-    onPipLevel: setPipBudgetLevel,
-    onPipCoords: setPipCoords,
-  });
-  // ref は初回レンダー時点では空なので、マウント後にもう一度だけ描画してフックへ渡す
-  const [, forceRerender] = useState(0);
-  useEffect(() => {
-    if (canvasRootRef.current) forceRerender((n) => n + 1);
-  }, []);
-
-  // ---- 視覚効果を減らす設定の人には自動回転を切る ----
-  useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
-      prefs.rotate
-    ) {
-      dispatch({ type: 'toggle', key: 'rotate' });
-    }
-    // intentional: only check once on mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // ---- 操作 ----
-  const seekToFormation = useCallback((i: number) => {
-    const target = FORMATIONS[i];
-    if (!target) return;
-    stateRef.current.formationIndex = i;
-    stateRef.current.showTime = target.start + 0.01;
-    setFormationIndex(i);
-  }, []);
-  const onPrev = useCallback(
-    () => seekToFormation(Math.max(0, stateRef.current.formationIndex - 1)),
-    [seekToFormation]
+  const seek = useCallback(
+    (i: number) => {
+      const target = FORMATIONS[Math.max(0, Math.min(FORMATIONS.length - 1, i))]!;
+      const index = FORMATIONS.indexOf(target);
+      const showTime = target.start + 0.01;
+      stateRef.current.formationIndex = index;
+      stateRef.current.showTime = showTime;
+      setFormationIndex(index);
+      // ループの次の知らせを待たずに、帯と時刻を動かす（一時停止中や、舞台を描けない環境のため）
+      hud.set({ ...hud.get(), time: showTime });
+    },
+    [hud]
   );
-  const onNext = useCallback(
-    () => seekToFormation(Math.min(FORMATIONS.length - 1, stateRef.current.formationIndex + 1)),
-    [seekToFormation]
-  );
-
+  const onPrev = useCallback(() => seek(stateRef.current.formationIndex - 1), [seek]);
+  const onNext = useCallback(() => seek(stateRef.current.formationIndex + 1), [seek]);
   const togglePlay = useCallback(() => setPlaying((p) => !p), []);
-
-  const cycleSpeed = useCallback((dir: 1 | -1) => {
-    const idx = SPEED_STEPS.indexOf(stateRef.current.speed);
-    const nextIdx = (idx + dir + SPEED_STEPS.length) % SPEED_STEPS.length;
-    dispatch({ type: 'speed', value: SPEED_STEPS[nextIdx]! });
+  const setSpeed = useCallback((value: SpeedStep) => {
+    speedChosen.current = true;
+    dispatch({ type: 'speed', value });
   }, []);
-
-  const onFullscreen = useCallback(() => {
-    if (!document.fullscreenElement) {
-      void document.documentElement.requestFullscreen?.().catch(() => {
-        /* user gesture required or unsupported */
-      });
-    } else {
-      void document.exitFullscreen?.();
-    }
-  }, []);
-
-  const onScreenshot = useCallback(() => {
+  const changeSpeed = useCallback(
+    (dir: 1 | -1) => {
+      const value = SPEED_STEPS[SPEED_STEPS.indexOf(prefsRef.current.speed) + dir];
+      if (value === undefined) return;
+      setSpeed(value);
+      showToast(`再生の速さ ${fmtSpeed(value)}`);
+    },
+    [prefsRef, setSpeed, showToast]
+  );
+  const { active: fullscreen, toggle: toggleFullscreen } = useFullscreen();
+  const saveImage = useCallback(() => {
     const url = handleRef.current?.capture();
     if (!url) {
-      showToast('この環境ではスクリーンショットを保存できません');
+      showToast('画像を保存できませんでした');
       return;
     }
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const a = document.createElement('a');
     a.href = url;
-    a.download = `astra-flock-${stamp}.png`;
+    a.download = `astra-flock-${fileStamp(new Date())}.png`;
     a.click();
   }, [showToast]);
 
-  const [tweaksOpen, setTweaksOpen] = useState(false);
-  const [hintsOpen, setHintsOpen] = useState(false);
-  const closeTweaks = useCallback(() => setTweaksOpen(false), []);
-  const toggleTweaks = useCallback(() => setTweaksOpen((v) => !v), []);
-  const closeHints = useCallback(() => setHintsOpen(false), []);
-
+  const openSettings = useCallback((opener: HTMLElement | null) => {
+    openerRef.current = opener;
+    setSettingsOpen((open) => !open);
+  }, []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const openHelp = useCallback(() => setHelpOpen(true), []);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const toggleAutoHide = useCallback(() => setAutoHide((v) => !v), [setAutoHide]);
   const onPaletteChange = useCallback(
     (value: PaletteKey) => dispatch({ type: 'palette', value }),
     []
   );
   const onSkyChange = useCallback((value: SkyKey) => dispatch({ type: 'sky', value }), []);
+  const onSizeChange = useCallback((value: number) => dispatch({ type: 'droneSize', value }), []);
+  const onVolumeChange = useCallback((value: number) => dispatch({ type: 'volume', value }), []);
   const onToggle = useCallback(
     (key: ToggleKey) => {
       if (key === 'music') {
         toggleMusic();
-        return;
-      }
-      if (key !== 'lite') {
-        dispatch({ type: 'toggle', key });
-        return;
-      }
-      // 軽量モードの切替は「自動」と「保存される設定」をまとめて扱う
-      if (effectiveLiteRef.current) {
-        setAutoLite(false);
-        dispatch({ type: 'set', key: 'lite', value: false });
+      } else if (key === 'lite') {
+        // 軽量モードの切替は「自動」と「保存される設定」をまとめて扱う
+        if (effectiveLiteRef.current) setAutoLite(false);
+        dispatch({ type: 'set', key: 'lite', value: !effectiveLiteRef.current });
       } else {
-        dispatch({ type: 'set', key: 'lite', value: true });
+        dispatch({ type: 'toggle', key });
       }
     },
     [toggleMusic, effectiveLiteRef]
   );
-  const onSizeChange = useCallback((value: number) => dispatch({ type: 'droneSize', value }), []);
-  const backToOrbit = useCallback(() => setCamera('orbit'), [setCamera]);
 
-  // ---- キーボード ----
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      switch (e.key) {
-        case ' ':
-          e.preventDefault();
-          togglePlay();
-          break;
-        case 'ArrowLeft':
-          e.preventDefault();
-          onPrev();
-          break;
-        case 'ArrowRight':
-          e.preventDefault();
-          onNext();
-          break;
-        case 'f':
-        case 'F':
-          onFullscreen();
-          break;
-        case 's':
-        case 'S':
-          onScreenshot();
-          break;
-        case 'c':
-        case 'C':
-          cycleCamera();
-          break;
-        case 'v':
-        case 'V':
-          nextPov();
-          break;
-        case '[':
-          stepPov(-1);
-          break;
-        case ']':
-          stepPov(1);
-          break;
-        case 'm':
-        case 'M':
-          toggleMusic();
-          break;
-        case '?':
-        case '/':
-          setHintsOpen((v) => !v);
-          break;
-        case 'Escape':
-          setHintsOpen(false);
-          setTweaksOpen(false);
-          if (document.fullscreenElement) void document.exitFullscreen?.();
-          break;
-        case 't':
-        case 'T':
-          toggleTweaks();
-          break;
-        case '+':
-        case '=':
-          cycleSpeed(1);
-          break;
-        case '-':
-        case '_':
-          cycleSpeed(-1);
-          break;
-        default: {
-          const n = parseInt(e.key, 10);
-          if (n >= 1 && n <= FORMATIONS.length) seekToFormation(n - 1);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [
-    togglePlay,
-    seekToFormation,
-    cycleSpeed,
-    onFullscreen,
-    onScreenshot,
-    onPrev,
-    onNext,
-    toggleTweaks,
-    cycleCamera,
-    nextPov,
-    stepPov,
-    toggleMusic,
-  ]);
-
-  useEffect(() => {
-    document.body.classList.toggle('tweaks-open', tweaksOpen);
-    return () => document.body.classList.remove('tweaks-open');
-  }, [tweaksOpen]);
-
-  // ---- 小窓 ----
-  const viewport = useViewportSize();
-  const maxPips = maxPipsFor({ lite: effectiveLite, width: viewport.w });
-  const pipViews = useMemo<readonly PipView[]>(() => {
-    const wanted = pipList.slice(0, maxPips);
-    if (wanted.length === 0 || webglFailure !== null) return NO_PIPS;
-    const rects = pipLayout({
-      width: viewport.w,
-      height: viewport.h,
-      count: wanted.length,
-      tweaksOpen,
-    });
-    return rects.map((rect, k) => ({ index: wanted[k]!, rect }));
-  }, [pipList, maxPips, viewport.w, viewport.h, tweaksOpen, webglFailure]);
-  useEffect(() => {
-    stateRef.current.pips = pipViews;
-  }, [pipViews]);
-  const budget = pipLevel(pipBudgetLevel, pipViews.length);
-  const shownPips = pipViews.slice(0, budget.allowed);
-
-  const pipNotice = useMemo(() => {
-    if (pipList.length === 0) return null;
-    if (effectiveLite) return '軽量モードのため小窓は表示していません';
-    if (pipList.length > maxPips) return `この画面幅では小窓は ${String(maxPips)} つまでです`;
-    if (pipViews.length < pipList.length)
-      return pipViews.length === 0
-        ? '画面が狭いため小窓を表示できません'
-        : `画面が狭いため小窓を ${String(pipViews.length)} つだけ表示しています`;
-    if (budget.allowed < pipViews.length)
-      return `描画が重いため小窓を ${String(budget.allowed)} つに減らしています`;
-    if (budget.interval > 1) return '描画が重いため小窓の更新を間引いています';
-    return null;
-  }, [pipList.length, effectiveLite, maxPips, pipViews.length, budget.allowed, budget.interval]);
-
-  // 負荷で小窓が減ったときだけ知らせる（間隔を間引くだけなら見た目はほぼ変わらないので黙る）
-  const lastAllowedRef = useRef(budget.allowed);
-  useEffect(() => {
-    if (budget.allowed < lastAllowedRef.current && budget.allowed < pipViews.length) {
-      showToast(`描画が重いため小窓を ${String(budget.allowed)} つに減らしました`);
+  const runShortcut = (command: ShortcutCommand) => {
+    if (typeof command === 'object') {
+      seek(command.act);
+      return;
     }
-    lastAllowedRef.current = budget.allowed;
-  }, [budget.allowed, pipViews.length, showToast]);
-
-  const addPip = useCallback(
-    (index: number) => {
-      const list = pipListRef.current;
-      const id = droneId(index);
-      if (maxPips === 0) {
-        showToast(effectiveLite ? '軽量モードでは小窓を使えません' : '小窓を使えません');
-      } else if (list.includes(index)) {
-        showToast(`${id} はもう小窓にあります`);
-      } else if (prefsRef.current.camera === 'drone' && index === povIndexRef.current) {
-        showToast(`${id} はメインの視点で表示しています`);
-      } else if (list.length >= maxPips) {
-        showToast(`小窓は ${String(maxPips)} つまでです。どれかを閉じてから追加してください`);
-      } else {
-        setPipList([...list, index]);
-        showToast(`${id} を小窓に追加しました`);
-      }
-    },
-    [maxPips, effectiveLite, showToast, pipListRef, prefsRef, povIndexRef]
-  );
-  addPipRef.current = addPip;
-  const removePip = useCallback(
-    (index: number) => setPipList((list) => list.filter((i) => i !== index)),
-    []
-  );
-  /** 小窓の機体をメインにする。機体目線ならメインだった機体と入れ替える */
-  const promotePip = useCallback(
-    (index: number) => {
-      const main = povIndexRef.current;
-      if (prefsRef.current.camera === 'drone' && main >= 0 && main !== index) {
-        setPipList((list) => list.map((i) => (i === index ? main : i)));
-        setPovIndex(index);
-      } else {
-        ridePov(index);
-      }
-    },
-    [ridePov, povIndexRef, prefsRef]
-  );
+    switch (command) {
+      case 'play':
+        return togglePlay();
+      case 'prevAct':
+        return onPrev();
+      case 'nextAct':
+        return onNext();
+      case 'faster':
+        return changeSpeed(1);
+      case 'slower':
+        return changeSpeed(-1);
+      case 'view':
+        return cycleCamera();
+      case 'otherDrone':
+        return other();
+      case 'prevDrone':
+        return step(-1);
+      case 'nextDrone':
+        return step(1);
+      case 'music':
+        toggleMusic();
+        // 操作欄に音のボタンが見えていれば、その絵が変わるので十分。無いときだけ、何が起きたかを知らせる
+        if (!layout.music || hudMode === 'off') {
+          showToast(prefs.music ? '音楽を切りました' : '音楽を入れました');
+        }
+        return;
+      case 'settings':
+        return openSettings(null);
+      case 'fullscreen':
+        return toggleFullscreen();
+      case 'saveImage':
+        return saveImage();
+      case 'hud':
+        return toggleHud();
+      case 'help':
+        return openHelp();
+      case 'escape':
+        // 手前にある物から 1 つずつ戻す（操作の一覧は <dialog> が自分で閉じる）
+        if (settingsOpen) closeSettings();
+        else if (hudMode === 'off') revealHud();
+    }
+  };
+  useShortcuts({
+    actCount: FORMATIONS.length,
+    isSoftFocus: visibility.isSoftFocus,
+    run: runShortcut,
+  });
 
   // ---- URL へ書き戻す（このページの URL を送れば同じ視点で開ける） ----
   useEffect(() => {
     const pov = prefs.camera === 'drone' && povIndex >= 0 ? povIndex : null;
     // 変わらないときは呼ばない（setSearchParams は同じ値でも履歴の置き換えと再描画を起こすため）
     const current = new URLSearchParams(window.location.search);
-    const next = writeViewParams(current, { pov, pips: pipList.slice(0, MAX_PIPS) });
+    const next = writeViewParams(current, { pov, pips: pips.slice(0, MAX_PIPS) });
     if (next.toString() !== current.toString()) setSearchParams(next, { replace: true });
-  }, [prefs.camera, povIndex, pipList, setSearchParams]);
+  }, [prefs.camera, povIndex, pips, setSearchParams]);
 
-  const currentFormation = FORMATIONS[formationIndex] ?? FORMATIONS[0]!;
-  const stats = useMemo(
-    () => [
-      { label: 'Drones', value: '660', unit: '/660' },
-      { label: 'Altitude', value: hud.alt.toFixed(0), unit: 'm' },
-      { label: 'Wind', value: hud.wind.toFixed(1), unit: 'm/s' },
-      { label: 'Viewers', value: '24.6', unit: 'K' },
-    ],
-    [hud.alt, hud.wind]
-  );
+  const act = FORMATIONS[formationIndex] ?? FORMATIONS[0]!;
+  const actLabel = `演目 ${String(formationIndex + 1)}/${String(FORMATIONS.length)} ${act.jp}`;
+  const style = {
+    '--bar-h': `${String(layout.barHeight)}px`,
+    '--side': `${String(layout.stageInset.right)}px`,
+    '--settings-size': `${String(layout.settingsSize)}px`,
+    '--fade': `${String(layout.fade)}px`,
+  } as CSSProperties;
 
   return (
-    <>
-      <div id="stars-bg" aria-hidden="true" />
-      <div id="canvas-root" ref={canvasRootRef} />
-      <div className="corner-tick tl" aria-hidden="true" />
-      <div className="corner-tick tr" aria-hidden="true" />
-      <div className="corner-tick bl" aria-hidden="true" />
-      <div className="corner-tick br" aria-hidden="true" />
-      <div className="location" aria-hidden="true">
-        TOKYO BAY ・ 35.6762°N 139.7690°E
-      </div>
+    // 夜景の舞台なので、明るいテーマを選んでいてもこの中は暗い側の色で固定する
+    <div
+      ref={rootRef}
+      className="show-page"
+      style={style}
+      data-theme="dark"
+      data-hud={hudMode}
+      data-bar={layout.bar}
+      data-strip={layout.droneStrip}
+      data-settings={layout.settings}
+      data-settings-open={settingsOpen ? '' : undefined}
+    >
+      <h1 className="show-vh">ドローンショーの観賞</h1>
+      <p className="show-vh" role="status">
+        {actLabel}
+      </p>
+      <div ref={probeRef} className="show-safe-area" aria-hidden="true" />
 
+      <div id="stars-bg" aria-hidden="true" />
+      <div
+        id="canvas-root"
+        ref={setCanvasRoot}
+        role="img"
+        aria-label={`舞台：${String(DRONE_COUNT)} 機のドローンが描く「${act.jp}」`}
+      />
       {webglFailure && <WebglNotice failure={webglFailure} />}
 
-      <ChromeTop stats={stats} />
-      <NowPlayingCard
-        formation={currentFormation}
-        index={formationIndex}
-        total={FORMATIONS.length}
-      />
-      {prefs.camera !== 'orbit' && (
-        <div className="view-pill" role="status" aria-live="polite">
-          <span className="vp-mode">{CAMERA_META[prefs.camera].jp}</span>
-          {prefs.camera === 'drone' && povIndex >= 0 && (
-            <span className="vp-id">{droneId(povIndex)}</span>
-          )}
-          {prefs.camera === 'drone' && (
-            <>
-              <button
-                type="button"
-                className="vp-step"
-                onClick={() => stepPov(-1)}
-                aria-label="ID が 1 つ前の機体へ ([)"
-                title="ID が 1 つ前の機体へ ([)"
-              >
-                <span aria-hidden="true">‹</span>
-              </button>
-              <button
-                type="button"
-                className="vp-step"
-                onClick={() => stepPov(1)}
-                aria-label="ID が 1 つ次の機体へ (])"
-                title="ID が 1 つ次の機体へ (])"
-              >
-                <span aria-hidden="true">›</span>
-              </button>
-              <button type="button" onClick={nextPov} aria-label="別の機体の目線へ (V)">
-                別の機体
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="vp-close"
-            onClick={backToOrbit}
-            aria-label="観客の視点に戻る"
-            title="観客の視点に戻る"
-          >
-            ×
-          </button>
-        </div>
+      <ChromeTop />
+      {prefs.camera === 'drone' && (
+        <DroneStrip povIndex={povIndex} onStep={step} onOther={other} onBack={backToOrbit} />
       )}
+      <PipViews views={shownPips} coords={pipCoords} onPromote={promotePip} onRemove={removePip} />
       <TransportBar
+        kind={layout.bar}
+        viewKind={layout.view}
+        settingsText={layout.settingsText}
+        actColumns={layout.actColumns}
+        formations={FORMATIONS}
+        currentIndex={formationIndex}
+        totalTime={TOTAL_TIME}
+        hud={hud}
         playing={playing}
         speed={prefs.speed}
-        tweaksOpen={tweaksOpen}
-        musicOn={prefs.music}
+        camera={prefs.camera}
+        music={layout.music ? prefs.music : null}
+        settingsOpen={settingsOpen}
+        fullscreen={fullscreen}
         onPlayToggle={togglePlay}
         onPrev={onPrev}
         onNext={onNext}
-        onSpeedCycle={cycleSpeed}
-        onFullscreen={onFullscreen}
-        onScreenshot={onScreenshot}
-        onTweaks={toggleTweaks}
+        onSeek={seek}
+        onCameraChange={changeCamera}
+        onCameraCycle={cycleCamera}
         onMusic={toggleMusic}
-      />
-      <ProgrammeBar
-        formations={FORMATIONS}
-        currentIndex={formationIndex}
-        currentTime={hud.time}
-        totalTime={TOTAL_TIME}
-        onSeek={seekToFormation}
+        onSettings={openSettings}
+        onFullscreen={toggleFullscreen}
       />
       <TweaksPanel
-        open={tweaksOpen}
+        open={settingsOpen}
+        openerRef={openerRef}
         prefs={effectivePrefs}
-        formationIndex={formationIndex}
+        hud={hud}
+        act={act}
         povIndex={povIndex}
-        onClose={closeTweaks}
-        onPaletteChange={onPaletteChange}
-        onSkyChange={onSkyChange}
-        onToggle={onToggle}
-        onSizeChange={onSizeChange}
-        onSeekFormation={seekToFormation}
-        onCameraChange={setCamera}
-        onNextPov={nextPov}
-        onVolumeChange={onVolumeChange}
-        pips={pipList}
+        pips={pips}
         maxPips={maxPips}
         pipNotice={pipNotice}
-        onRide={ridePov}
+        autoHide={autoHide}
+        onClose={closeSettings}
+        onCameraChange={changeCamera}
+        onRide={ride}
+        onOther={other}
         onAddPip={addPip}
         onRemovePip={removePip}
         onPromotePip={promotePip}
+        onPaletteChange={onPaletteChange}
+        onSkyChange={onSkyChange}
+        onSizeChange={onSizeChange}
+        onSpeedChange={setSpeed}
+        onToggle={onToggle}
+        onVolumeChange={onVolumeChange}
+        onAutoHideToggle={toggleAutoHide}
+        onSaveImage={saveImage}
+        onHelp={openHelp}
+        onHideHud={toggleHud}
       />
-      <PipViews views={shownPips} coords={pipCoords} onPromote={promotePip} onRemove={removePip} />
-      <KeyboardHints open={hintsOpen} onClose={closeHints} />
-      <div className="frame-count" aria-hidden="true">
-        FRAME {String(hud.frame).padStart(6, '0')} ・{' '}
-        {hud.fps > 0 ? `${String(hud.fps)} FPS` : 'PAUSED'} ・ {hud.dpr.toFixed(2)}× ・{' '}
-        {fmtTime(hud.time)}
-      </div>
-    </>
+      <KeyboardHints open={helpOpen} onClose={closeHelp} />
+    </div>
   );
+}
+
+/**
+ * 短い知らせ（全ページ共通の ToastProvider）を、操作欄や設定に重ならない位置へ出す。
+ * 知らせはこのページの外側に描かれるので、位置だけを <html> の変数で渡し、離れるときに消す。
+ */
+function useToastPlace({ edge, offset, right }: ToastPlace): void {
+  useEffect(() => {
+    const { style } = document.documentElement;
+    const px = `${String(offset)}px`;
+    style.setProperty('--show-toast-top', edge === 'top' ? px : 'auto');
+    style.setProperty('--show-toast-bottom', edge === 'bottom' ? px : 'auto');
+    style.setProperty('--show-toast-right', `${String(right)}px`);
+    return () => {
+      style.removeProperty('--show-toast-top');
+      style.removeProperty('--show-toast-bottom');
+      style.removeProperty('--show-toast-right');
+    };
+  }, [edge, offset, right]);
 }

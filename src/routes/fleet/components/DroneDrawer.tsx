@@ -1,170 +1,152 @@
 import { Link } from 'react-router-dom';
+import { Icon } from '~/components/icons/Icon';
+import { addDays } from '~/hooks/dates';
+import { maintenanceLog, type MaintChange } from '~/hooks/maintenance';
 import { povHref } from '~/lib/droneId';
-import { type Drone, STATUS_META } from '~/lib/fleet';
-import { FormationAssignPreview } from './FormationAssignPreview';
-
-export type DroneAction = 'test' | 'recalibrate' | 'exportLog' | 'maint';
+import type { Drone } from '~/lib/fleet';
+import { BatCell } from './BatCell';
+import { FormationPlaces } from './FormationPlaces';
+import { StatusTag } from './StatusTag';
 
 interface Props {
-  drone: Drone | null;
+  drone: Drone;
+  today: string;
+  /** この端末で変えた整備の状態。変えていなければ undefined */
+  change: MaintChange | undefined;
   onClose: () => void;
-  onAction: (kind: DroneAction, drone: Drone) => void;
+  /** 前（-1）か次（1）の機体へ */
+  onStep: (dir: 1 | -1) => void;
+  onToggleMaint: () => void;
+  onExport: () => void;
 }
 
-function batColor(v: number): string {
-  return v > 60 ? 'var(--ok)' : v > 25 ? 'var(--warn)' : 'var(--err)';
+/** `4/18`。整備の記録に付ける短い日付 */
+function shortDate(today: string, daysAgo: number): string {
+  const [, m, d] = addDays(today, -daysAgo).split('-').map(Number);
+  return `${String(m)}/${String(d)}`;
 }
 
-export function DroneDrawer({ drone, onClose, onAction }: Props) {
-  if (!drone) return null;
-  const meta = STATUS_META[drone.status];
+/** 1 機の詳細。広い画面では右、携帯では下から重ねる */
+export function DroneDrawer({
+  drone,
+  today,
+  change,
+  onClose,
+  onStep,
+  onToggleMaint,
+  onExport,
+}: Props) {
+  const inMaint = drone.status === 'maint';
   return (
     <aside className="drawer" aria-label={`${drone.id} の詳細`}>
-      <button
-        type="button"
-        className="drw-close"
-        onClick={onClose}
-        aria-label={`${drone.id} の詳細を閉じる`}
-      >
-        ×
-      </button>
-      <div style={{ clear: 'both' }}>
-        <h2 className="drw-title">{drone.id}</h2>
-        <div className="drw-sub">
-          {drone.model} ・ {meta.jp}
+      <header className="drw-head">
+        <h2>{drone.id}</h2>
+        <div className="drw-nav">
+          <button
+            type="button"
+            className="ui-icon-btn"
+            aria-label="前の機体"
+            onClick={() => onStep(-1)}
+          >
+            <Icon name="prev" />
+          </button>
+          <button
+            type="button"
+            className="ui-icon-btn"
+            aria-label="次の機体"
+            onClick={() => onStep(1)}
+          >
+            <Icon name="next" />
+          </button>
+          <button
+            type="button"
+            className="ui-icon-btn"
+            aria-label={`${drone.id} の詳細を閉じる`}
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
         </div>
-      </div>
+        <div className="drw-sub">
+          <StatusTag status={drone.status} />
+          {drone.model}
+        </div>
+      </header>
 
-      <Link className="drw-btn drw-pov" to={povHref(drone.idx)}>
+      <Link className="ui-btn primary" to={povHref(drone.idx)}>
+        <Icon name="eye" />
         この機体の視点で見る
-        <span className="drw-pov-sub">観賞ページを {drone.id} の機体目線で開きます</span>
       </Link>
 
-      <section className="drw-section">
-        <header className="drw-sec-title">
-          <span>Battery</span>
-          <span className="jp">電池残量</span>
-        </header>
-        <div className="drw-big">
-          {drone.bat}
-          <span className="u">%</span>
-        </div>
-        <div
-          className="bat-bar"
-          style={{ width: '100%', marginTop: 10, height: 6 }}
-          aria-hidden="true"
-        >
-          <div
-            className="bat-fill"
-            style={{ width: `${String(drone.bat)}%`, background: batColor(drone.bat) }}
-          />
-        </div>
-      </section>
-
-      <section className="drw-section">
-        <header className="drw-sec-title">
-          <span>Telemetry</span>
-          <span className="jp">テレメトリ</span>
-        </header>
-        <div className="drw-row">
-          <span className="l">GPS Lock</span>
-          <span className="v">{drone.gpsLock ? '✓ 14 sats' : '— no fix'}</span>
-        </div>
-        <div className="drw-row">
-          <span className="l">RSSI</span>
-          <span className="v">{drone.rssi} dBm</span>
-        </div>
-        <div className="drw-row">
-          <span className="l">Temp</span>
-          <span className="v">{drone.temp} °C</span>
-        </div>
-        <div className="drw-row">
-          <span className="l">Firmware</span>
-          <span className="v">{drone.firmware}</span>
-        </div>
-      </section>
-
-      <section className="drw-section">
-        <header className="drw-sec-title">
-          <span>Usage</span>
-          <span className="jp">運用履歴</span>
-        </header>
-        <div className="drw-row">
-          <span className="l">累計飛行</span>
-          <span className="v">{drone.flights} flights</span>
-        </div>
-        <div className="drw-row">
-          <span className="l">飛行時間</span>
-          <span className="v">{drone.hours} h</span>
-        </div>
-        <div className="drw-row">
-          <span className="l">最終整備</span>
-          <span className="v">
-            {drone.lastMaint === 0 ? '本日' : `${String(drone.lastMaint)}日前`}
-          </span>
-        </div>
-      </section>
-
-      <section className="drw-section">
-        <header className="drw-sec-title">
-          <span>Assignment</span>
-          <span className="jp">本日の配置</span>
-        </header>
-        <div className="drw-row">
-          <span className="l">スロット</span>
-          <span className="v">#{String(drone.slot).padStart(3, '0')} / 660</span>
-        </div>
-        <FormationAssignPreview slot={drone.slot} />
-        <div
-          style={{
-            fontSize: 11,
-            color: 'var(--text-3)',
-            marginTop: 8,
-            fontFamily: 'var(--mono)',
-            letterSpacing: '0.04em',
-          }}
-        >
-          SPHERE・HELIX・TORUS… 9 formations
-        </div>
-      </section>
-
-      <section className="drw-section">
-        <header className="drw-sec-title">
-          <span>Maintenance Log</span>
-          <span className="jp">整備記録</span>
-        </header>
-        <div className="maint-log">
+      <section>
+        <h3>機体の状態</h3>
+        <dl className="ui-rows">
           <div>
-            <span className="t">04-18</span> <span className="ok">✓</span> 受信機ファーム更新{' '}
-            {drone.firmware}
+            <dt>電池</dt>
+            <dd>
+              <BatCell v={drone.bat} />
+            </dd>
           </div>
           <div>
-            <span className="t">04-15</span> <span className="ok">✓</span> プロペラ交換 #2, #4
+            <dt>測位</dt>
+            <dd>{drone.gpsLock ? 'できている' : 'できていない'}</dd>
           </div>
           <div>
-            <span className="t">04-08</span> <span className="warn">!</span> 着陸時センサ異常 —
-            再校正
+            <dt>電波の強さ</dt>
+            <dd>
+              {drone.rssi}
+              <span className="u">dBm</span>
+            </dd>
           </div>
           <div>
-            <span className="t">03-29</span> <span className="ok">✓</span> 定期点検 (192飛行時間)
+            <dt>温度</dt>
+            <dd>
+              {drone.temp}
+              <span className="u">°C</span>
+            </dd>
           </div>
-        </div>
+          <div>
+            <dt>ファームウェア</dt>
+            <dd>{drone.firmware}</dd>
+          </div>
+          <div>
+            <dt>飛行</dt>
+            <dd>
+              {drone.flights}
+              <span className="u">回</span> / {drone.hours}
+              <span className="u">時間</span>
+            </dd>
+          </div>
+        </dl>
       </section>
 
-      <div className="drw-actions">
-        <button type="button" className="drw-btn primary" onClick={() => onAction('test', drone)}>
-          テスト起動
-        </button>
-        <button type="button" className="drw-btn" onClick={() => onAction('recalibrate', drone)}>
-          再校正
-        </button>
-        <button type="button" className="drw-btn" onClick={() => onAction('exportLog', drone)}>
-          ログ書出
-        </button>
-        <button type="button" className="drw-btn danger" onClick={() => onAction('maint', drone)}>
-          整備に切替
-        </button>
-      </div>
+      <section>
+        <h3>演目での位置</h3>
+        <FormationPlaces slot={drone.slot} />
+      </section>
+
+      <section>
+        <h3>整備の記録</h3>
+        <ol className="drw-log">
+          {maintenanceLog(drone, change, today).map((e) => (
+            <li key={`${String(e.daysAgo)}-${e.text}`}>
+              <time dateTime={addDays(today, -e.daysAgo)}>{shortDate(today, e.daysAgo)}</time>
+              <Icon name={e.kind === 'done' ? 'check' : 'warning'} size={16} className={e.kind} />
+              <span>{e.text}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="drw-actions">
+          <button type="button" className="ui-btn" onClick={onToggleMaint}>
+            <Icon name={inMaint ? 'check' : 'wrench'} />
+            {inMaint ? '整備を終える' : '整備に入れる'}
+          </button>
+          <button type="button" className="ui-btn" onClick={onExport}>
+            <Icon name="download" />
+            記録を保存
+          </button>
+        </div>
+      </section>
     </aside>
   );
 }
