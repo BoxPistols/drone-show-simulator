@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '~/components/ui/ToastProvider';
+import { MAINT_KEY } from '~/hooks/maintenance';
 import { ChoreographyPage } from './ChoreographyPage';
 import { draft } from './draft';
 import { PROGRAMME_KEY } from './programme';
@@ -143,6 +144,42 @@ describe('<ChoreographyPage>', () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(screen.getByRole('status')).toHaveTextContent('球体に置き換えました');
     expect(screen.getByRole('textbox', { name: /拍の速さ/ })).toHaveValue('90');
+  });
+
+  it('BPM が書かれていないファイルでは、いまの BPM を変えない。長い演目も縮めない', async () => {
+    const { container } = openPage();
+    const bpm = screen.getByRole('textbox', { name: /拍の速さ/ });
+    fireEvent.change(bpm, { target: { value: '96' } });
+    const file = new File([JSON.stringify([{ id: 'bear', jp: '熊', dur: 185 }])], 'old.json');
+    fireEvent.change(container.querySelector('input[accept*="json"]')!, {
+      target: { files: [file] },
+    });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(bpm).toHaveValue('96');
+    expect(screen.getByRole('slider', { name: '長さ' })).toHaveValue('185');
+  });
+
+  it('「先頭から通して再生」は、止まっていても先頭に戻って再生を始める', async () => {
+    openPage();
+    await userEvent.click(rows()[4]!);
+    press(' ');
+    const position = screen.getByRole('slider', { name: '再生位置' });
+    expect(Number(position.getAttribute('aria-valuenow'))).toBeGreaterThan(100);
+    await userEvent.click(screen.getByRole('button', { name: '先頭から通して再生' }));
+    expect(Number(position.getAttribute('aria-valuenow'))).toBeLessThan(5);
+    expect(screen.getByRole('button', { name: '一時停止' })).toBeInTheDocument();
+  });
+
+  it('飛ばせる機体は、機体ページの整備の状態から数える（運航ページと同じ数）', () => {
+    openPage();
+    const drones = () => screen.getByRole('slider', { name: '機数' });
+    expect(drones()).toHaveAccessibleDescription(/^飛ばせる 650・/);
+    localStorage.setItem(
+      MAINT_KEY,
+      JSON.stringify({ 'AS-001': { status: 'maint', date: '2026-04-18' } })
+    );
+    openPage();
+    expect(drones()).toHaveAccessibleDescription(/^飛ばせる 649・/);
   });
 
   it('保存していない変更があるときだけ、ページを閉じる前に確かめる', async () => {

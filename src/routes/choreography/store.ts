@@ -1,6 +1,6 @@
 import type { EditableFormation, FormationId } from '~/types/formations';
 import { FORMATIONS } from '~/lib/formations';
-import { clamp, DEFAULT_BPM, LIMITS } from './limits';
+import { clamp, DEFAULT_BPM, LIMITS, MAX_DUR_S } from './limits';
 
 /** 元に戻せる回数 */
 export const HISTORY_LIMIT = 50;
@@ -67,6 +67,7 @@ export type ChoreoAction =
   | { type: 'insertAfter'; index: number; formation: EditableFormation }
   | { type: 'duplicate'; index: number; uid: string }
   | { type: 'delete'; index: number }
+  /** つまみで選べる上限（120 秒）は、動かし始めの長さで変わるので、呼ぶ側が longestDur() で決める */
   | { type: 'setDur'; index: number; dur: number; record?: boolean }
   | { type: 'setBpm'; bpm: number; record?: boolean }
   | { type: 'undo' }
@@ -101,7 +102,7 @@ export function reducer(state: ChoreographyState, action: ChoreoAction): Choreog
         ...state,
         ...(action.record ? pushHistory(state) : {}),
         formations: state.formations.map((f, i) =>
-          i === action.index ? { ...f, dur: clamp(action.dur, LIMITS.dur.min, LIMITS.dur.max) } : f
+          i === action.index ? { ...f, dur: clamp(action.dur, LIMITS.dur.min, MAX_DUR_S) } : f
         ),
       };
     }

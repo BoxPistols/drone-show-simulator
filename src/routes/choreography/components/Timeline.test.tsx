@@ -8,6 +8,7 @@ import { Timeline } from './Timeline';
 const formations = [makeEditable(FORMATIONS[0]!, 'a'), makeEditable(FORMATIONS[1]!, 'b')].map(
   (f, i) => ({ ...f, dur: i === 0 ? 20 : 40 })
 );
+type OnSetDur = React.ComponentProps<typeof Timeline>['onSetDur'];
 const starts = startTimes(formations);
 const totalDur = totalDuration(formations);
 
@@ -86,6 +87,38 @@ describe('<Timeline>', () => {
     vi.mocked(props.onSetDur).mockClear();
     fireEvent.pointerMove(grip, { pointerId: 1, clientX: 300 });
     expect(props.onSetDur).not.toHaveBeenCalled();
+  });
+
+  it('長さは 120 秒まで。それより長い演目（ファイルから読んだ物）は、動かし始めの長さまで戻せる', () => {
+    const ROW = { left: 0, width: 600, top: 0, height: 56, right: 600, bottom: 56 } as DOMRect;
+    const long = formations.map((f, i) => ({ ...f, dur: i === 0 ? 20 : 180 }));
+    const { container, getByRole, props, rerender } = renderTimeline({
+      formations: long,
+      starts: [0, 20],
+      totalDur: 200,
+      selectedIndex: 1,
+    });
+    container.querySelector<HTMLElement>('.tl-row')!.getBoundingClientRect = () => ROW;
+    const drag = (name: string, ...to: number[]) => {
+      const grip = getByRole('slider', { name });
+      fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientX: 300 });
+      for (const clientX of to) fireEvent.pointerMove(grip, { pointerId: 1, clientX });
+      fireEvent.pointerUp(grip, { pointerId: 1 });
+      return vi.mocked<OnSetDur>(props.onSetDur).mock.lastCall?.[1];
+    };
+    expect(drag('球体の長さ', 5000)).toBe(120);
+    // 縮めてから、押したまま右へ戻す
+    expect(drag('単螺旋の長さ', 200, 5000)).toBe(180);
+
+    // キーでは、つまみにフォーカスが来たときの長さまで
+    const grip = getByRole('slider', { name: '単螺旋の長さ' });
+    expect(grip).toHaveAttribute('aria-valuemax', '180');
+    fireEvent.focus(grip);
+    rerender(
+      <Timeline {...props} formations={long.map((f, i) => ({ ...f, dur: i === 0 ? 20 : 179 }))} />
+    );
+    fireEvent.keyDown(grip, { key: 'ArrowRight', shiftKey: true });
+    expect(props.onSetDur).toHaveBeenLastCalledWith(1, 180, true);
   });
 
   it('つまみを動かさずに離すと、帯を押したのと同じく、その演目の頭へ移る', () => {

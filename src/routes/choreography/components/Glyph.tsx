@@ -16,6 +16,7 @@ const SHAPES = {
       <path d="M18.5 5v14" strokeWidth="2.2" />
     </>
   ),
+  restart: <path d="M4.5 4v5h5M4.9 9A8 8 0 1 1 4 13" />,
   undo: <path d="M8.5 4.5 4 9l4.5 4.5M4.5 9H14a5.5 5.5 0 0 1 0 11h-3" />,
   redo: <path d="M15.5 4.5 20 9l-4.5 4.5M19.5 9H10a5.5 5.5 0 0 0 0 11h3" />,
   upload: <path d="M12 15.5V4M7 8.5l5-5 5 5M4.5 20.5h15" />,

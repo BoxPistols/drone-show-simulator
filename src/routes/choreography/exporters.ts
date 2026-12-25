@@ -1,5 +1,5 @@
 import { saveFile } from '~/hooks/download';
-import { DRONE_COUNT, FLEET } from '~/lib/formations';
+import { DRONE_COUNT } from '~/lib/formations';
 import { droneIdFromIndex } from '~/lib/droneId';
 import type { EasingName, EditableFormation } from '~/types/formations';
 import { PAD_POINTS, placementOf, positionsOf, routeOf, transitionSeconds } from './motion';
@@ -16,9 +16,14 @@ export interface AudioInfo {
   duration: number;
 }
 
-const fleet = { total: FLEET.total, available: FLEET.available };
+/** 書き出した時点の機体の数。available は飛ばせる機体（整備中を除く） */
+interface FleetInfo {
+  total: number;
+  available: number;
+}
 
-export function showFile(p: Programme, audio: AudioInfo | null, now: Date) {
+export function showFile(p: Programme, audio: AudioInfo | null, flyable: number, now: Date) {
+  const fleet: FleetInfo = { total: DRONE_COUNT, available: flyable };
   return {
     schema: 'astra-flock-show/1',
     exportedAt: now.toISOString(),
@@ -54,7 +59,7 @@ export interface FlightPathFile {
   exportedAt: string;
   totalDuration: number;
   bpm: number;
-  fleet: typeof fleet;
+  fleet: FleetInfo;
   audio: AudioInfo | null;
   formations: FlightPathFormation[];
   drones: { id: string; idx: number; assigned: boolean; keyframes: Keyframe[] }[];
@@ -95,6 +100,7 @@ export function dutiesOf(formations: readonly EditableFormation[]): Int16Array[]
 export function flightPathFile(
   p: Programme,
   audio: AudioInfo | null,
+  flyable: number,
   now: Date,
   count: number = DRONE_COUNT
 ): FlightPathFile {
@@ -125,7 +131,7 @@ export function flightPathFile(
     exportedAt: now.toISOString(),
     totalDuration: round(total),
     bpm: p.bpm,
-    fleet,
+    fleet: { total: DRONE_COUNT, available: flyable },
     audio,
     formations,
     drones: Array.from({ length: count }, (_, i) => ({

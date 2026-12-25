@@ -364,12 +364,19 @@
   min-height: 36px;
   padding: 0 12px;
 }
-.tr-audio > span {
+.tr-song {
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   /* 省略の点で、文字の下のはみ出しまで切れないように */
   line-height: 1.6;
+}
+/* 曲の長さ。名前が省略されても、こちらは残す */
+.tr-length {
+  flex: none;
+  margin-left: -8px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 .tr-zoom {
   display: flex;
@@ -645,6 +652,10 @@
 .ch-note {
   color: var(--text-3);
   font-size: var(--fs-xs);
+}
+.ch-note b {
+  color: var(--warn);
+  font-weight: 400;
 }
 /* つまみ。溝の色は、動かした分だけ変える */
 .ch-range {
@@ -965,7 +976,7 @@
   .tr-audio {
     flex: 1;
   }
-  .tr-audio > span {
+  .tr-song {
     max-width: none;
   }
   .ch-tabs {

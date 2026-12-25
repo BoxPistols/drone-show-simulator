@@ -22,6 +22,15 @@ describe('generateFleet', () => {
     expect(stats.maint).toBe(FLEET.maint);
   });
 
+  it('飛ばせる機体は、整備中のほかの全機', () => {
+    const { active, charging, standby, maint, flyable } = fleetStats(fleet);
+    expect(flyable).toBe(active + charging + standby);
+    expect(flyable + maint).toBe(FLEET.total);
+    // 1 機を整備に入れると、1 機減る
+    const [first, ...rest] = fleet.filter((d) => d.status !== 'maint');
+    expect(fleetStats([{ ...first!, status: 'maint' }, ...rest]).flyable).toBe(flyable - 1);
+  });
+
   it('every battery is 0..100', () => {
     for (const d of fleet) {
       expect(d.bat).toBeGreaterThanOrEqual(0);

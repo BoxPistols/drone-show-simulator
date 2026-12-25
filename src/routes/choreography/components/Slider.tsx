@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 interface Props {
   label: string;
@@ -10,7 +10,7 @@ interface Props {
   /** 画面と読み上げに出す値（「38 秒」など） */
   text: string;
   /** 名前と値の間に添える短い補足と、その詳しい説明 */
-  note?: string | null;
+  note?: ReactNode;
   noteTitle?: string;
   onChange: (v: number) => void;
 }
@@ -23,7 +23,7 @@ export function Slider({ label, value, min, max, step, text, note, noteTitle, on
     <div className="ch-field">
       <label htmlFor={id}>{label}</label>
       {note && (
-        <span className="ch-note" title={noteTitle}>
+        <span id={`${id}-note`} className="ch-note" title={noteTitle}>
           {note}
         </span>
       )}
@@ -37,6 +37,7 @@ export function Slider({ label, value, min, max, step, text, note, noteTitle, on
         step={step}
         value={value}
         aria-valuetext={text}
+        aria-describedby={note ? `${id}-note` : undefined}
         style={{ '--filled': filled.toFixed(4) } as CSSProperties}
         onChange={(e) => onChange(Number(e.target.value))}
       />

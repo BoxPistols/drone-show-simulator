@@ -4,7 +4,7 @@ import { EASING_FN } from '~/lib/easing';
 import type { EditableFormation } from '~/types/formations';
 import { easingPath } from '../curves';
 import { fmtClock, fmtSeconds } from '../format';
-import { clamp, LIMITS } from '../limits';
+import { clamp, LIMITS, longestDur } from '../limits';
 import { transitionSeconds } from '../motion';
 import { beatLines, snapToBeat, tickStep } from '../ruler';
 
@@ -106,6 +106,8 @@ const Blocks = memo(function Blocks({
 > & { onDragging: (on: boolean) => void }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
+  /** つまみにフォーカスが来たときの長さ（秒）。キーで縮めた後も、この長さまでは戻せる */
+  const focusDur = useRef(0);
 
   const pick = (i: number) => {
     onSelect(i);
@@ -146,7 +148,7 @@ const Blocks = memo(function Blocks({
     const moved = d.dur + (e.clientX - d.startX) / d.pxPerSec;
     // 終わりの時刻を拍に合わせてから、長さに直す
     const dur = snapToBeat(d.start + moved, bpm) - d.start;
-    const next = Math.round(clamp(dur, LIMITS.dur.min, LIMITS.dur.max) * 100) / 100;
+    const next = Math.round(clamp(dur, LIMITS.dur.min, longestDur(d.dur)) * 100) / 100;
     onSetDur(d.index, next, !d.begun);
     d.begun = true;
   };
@@ -163,8 +165,9 @@ const Blocks = memo(function Blocks({
     const by = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
     if (by === 0) return;
     e.preventDefault();
-    const { min, max } = LIMITS.dur;
-    onSetDur(i, clamp(Math.round(formations[i]!.dur) + by, min, max), !e.repeat);
+    const now = formations[i]!.dur;
+    const longest = longestDur(Math.max(now, focusDur.current));
+    onSetDur(i, clamp(Math.round(now) + by, LIMITS.dur.min, longest), !e.repeat);
   };
 
   return (
@@ -216,7 +219,7 @@ const Blocks = memo(function Blocks({
           tabIndex={i === selectedIndex ? 0 : -1}
           aria-label={`${f.jp}の長さ`}
           aria-valuemin={LIMITS.dur.min}
-          aria-valuemax={LIMITS.dur.max}
+          aria-valuemax={longestDur(f.dur)}
           aria-valuenow={Math.round(f.dur)}
           aria-valuetext={`${fmtSeconds(f.dur)} 秒`}
           title={`${f.jp}の長さ（ドラッグ、または←→）`}
@@ -230,6 +233,7 @@ const Blocks = memo(function Blocks({
           onPointerMove={onGripMove}
           onPointerUp={onGripUp}
           onPointerCancel={onGripUp}
+          onFocus={() => (focusDur.current = f.dur)}
           onKeyDown={(e) => onGripKeyDown(e, i)}
         />
       ))}

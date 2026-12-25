@@ -45,9 +45,12 @@ describe('choreography store / reducer', () => {
     expect(next.formations[0]?.dur).toBe(5);
   });
 
-  it('setDur は 120 秒を上限にする', () => {
-    const next = reducer(withFresh(), { type: 'setDur', index: 0, dur: 9999 });
-    expect(next.formations[0]?.dur).toBe(120);
+  it('setDur は、ファイルから読んだ長い演目の長さも受け付け、1 時間で止める', () => {
+    // つまみの上限（120 秒）は、つまみの側で決める（Timeline.test.tsx と Inspector.test.tsx）
+    const to = (dur: number) =>
+      reducer(withFresh(), { type: 'setDur', index: 0, dur }).formations[0]?.dur;
+    expect(to(187.5)).toBe(187.5);
+    expect(to(1e9)).toBe(3600);
   });
 
   it('record を付けた変更だけを「元に戻す」に積む（つまみを動かす間の 1 回目）', () => {

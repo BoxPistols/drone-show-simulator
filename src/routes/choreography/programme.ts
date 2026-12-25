@@ -8,7 +8,7 @@ import {
   type EditableFormation,
   type ThemePaletteKey,
 } from '~/types/formations';
-import { DEFAULT_BPM, MAX_FORMATIONS, within } from './limits';
+import { clamp, DEFAULT_BPM, LIMITS, MAX_DUR_S, MAX_FORMATIONS, within } from './limits';
 import { initialFormations, makeEditable, makeUid, type Programme } from './store';
 
 /**
@@ -53,7 +53,8 @@ function repair(f: EditableFormation): EditableFormation {
     jp: f.jp.trim().slice(0, MAX_NAME) || fresh.jp,
     en: f.en.trim().slice(0, MAX_NAME) || fresh.en,
     desc: f.desc.slice(0, MAX_DESC),
-    dur: within('dur', f.dur) ?? fresh.dur,
+    // つまみの上限（120 秒）より長い演目も、書いてある長さのまま読む
+    dur: clamp(f.dur, LIMITS.dur.min, MAX_DUR_S),
     color: parseColor(f.color) ? f.color.trim() : fresh.color,
     drones: within('drones', f.drones) ?? fresh.drones,
     altitude: within('altitude', f.altitude) ?? fresh.altitude,
@@ -64,7 +65,8 @@ function repair(f: EditableFormation): EditableFormation {
   };
 }
 
-export function readProgramme(data: unknown): ReadResult {
+/** 保存・プリセット・ファイルの中身を読む。BPM が書かれていなければ bpm を使う */
+export function readProgramme(data: unknown, bpm: number = DEFAULT_BPM): ReadResult {
   if (data === null || data === undefined) return { ok: false, error: '中身が空です' };
   try {
     const res = normalizeShow(data);
@@ -80,7 +82,7 @@ export function readProgramme(data: unknown): ReadResult {
       ok: true,
       programme: {
         formations: res.formations.slice(0, MAX_FORMATIONS).map(repair),
-        bpm: within('bpm', res.bpm) ?? DEFAULT_BPM,
+        bpm: within('bpm', res.bpm) ?? bpm,
       },
       audioName: res.audio?.name ?? null,
       notes,

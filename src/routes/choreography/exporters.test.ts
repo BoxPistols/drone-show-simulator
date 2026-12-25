@@ -7,10 +7,12 @@ import { initialFormations, totalDuration } from './store';
 
 const at = new Date(2026, 0, 2, 3, 4, 5);
 const base = initialFormations().slice(0, 3);
+/** 飛ばせる機体の数。整備中の機体が 10 機のとき */
+const FLYABLE = 650;
 
 describe('機体ごとの経路の書き出し', () => {
   it('演目ごとに「着く」「離れる」の 2 点と、最後に最初の形へ戻る点を全機に付ける', () => {
-    const file = flightPathFile({ formations: base, bpm: 120 }, null, at);
+    const file = flightPathFile({ formations: base, bpm: 120 }, null, FLYABLE, at);
     expect(file.schema).toBe('astra-flock-flightpath/1');
     expect(file.drones).toHaveLength(DRONE_COUNT);
     // tools/flightpath-replay.mjs は、全機の点の数が同じことを前提に読む
@@ -26,10 +28,11 @@ describe('機体ごとの経路の書き出し', () => {
   });
 
   it('高度・広がりが座標に入る', () => {
-    const plain = flightPathFile({ formations: [base[0]!], bpm: 120 }, null, at);
+    const plain = flightPathFile({ formations: [base[0]!], bpm: 120 }, null, FLYABLE, at);
     const moved = flightPathFile(
       { formations: [{ ...base[0]!, altitude: 100, spread: 77 }], bpm: 120 },
       null,
+      FLYABLE,
       at
     );
     const a = plain.drones[0]!.keyframes[0]!;
@@ -44,7 +47,7 @@ describe('機体ごとの経路の書き出し', () => {
       { ...base[1]!, drones: 400 },
       { ...base[2]!, drones: 300 },
     ];
-    const file = flightPathFile({ formations, bpm: 120 }, null, at);
+    const file = flightPathFile({ formations, bpm: 120 }, null, FLYABLE, at);
     expect(file.formations.map((f) => f.drones)).toEqual([200, 400, 300]);
     expect(file.drones.filter((d) => d.assigned)).toHaveLength(400);
     // 出番のない間は、発着場（高さ 1m）の自分の場所で待つ
@@ -88,7 +91,7 @@ describe('機体ごとの経路の書き出し', () => {
 
   it('移り変わりの時刻と曲線を書く', () => {
     const formations = [{ ...base[0]!, speed: 2, easing: 'Elastic' as const }, base[1]!];
-    const file = flightPathFile({ formations, bpm: 120 }, null, at);
+    const file = flightPathFile({ formations, bpm: 120 }, null, FLYABLE, at);
     expect(file.formations[0]!.transition).toEqual({ start: 37, duration: 5, easing: 'Elastic' });
   });
 });
@@ -96,10 +99,17 @@ describe('機体ごとの経路の書き出し', () => {
 describe('演目の書き出し', () => {
   it('書き出した中身を読み込むと元に戻る', () => {
     const programme = { formations: base, bpm: 88 };
-    const file = showFile(programme, { name: 'song.mp3', duration: 100 }, at);
+    const file = showFile(programme, { name: 'song.mp3', duration: 100 }, FLYABLE, at);
     const res = readProgramme(JSON.parse(JSON.stringify(file)));
     expect(res.ok && programmeText(res.programme)).toBe(programmeText(programme));
     expect(res.ok && res.audioName).toBe('song.mp3');
+  });
+
+  it('飛ばせる機体の数を、どちらのファイルにも書く', () => {
+    const programme = { formations: base, bpm: 120 };
+    const fleet = { total: DRONE_COUNT, available: FLYABLE };
+    expect(showFile(programme, null, FLYABLE, at).meta.fleet).toEqual(fleet);
+    expect(flightPathFile(programme, null, FLYABLE, at, 1).fleet).toEqual(fleet);
   });
 
   it('ファイル名の日時は端末の時刻', () => {

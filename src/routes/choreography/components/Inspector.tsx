@@ -1,12 +1,12 @@
-import { memo } from 'react';
-import { FLEET, PALETTES } from '~/lib/formations';
+import { memo, useState } from 'react';
+import { PALETTES } from '~/lib/formations';
 import {
   THEME_PALETTE_KEYS,
   type EditableFormation,
   type ThemePaletteKey,
 } from '~/types/formations';
 import { fmtSeconds } from '../format';
-import { LIMITS } from '../limits';
+import { LIMITS, longestDur } from '../limits';
 import { placementOf, slowestSpeed, topSpeed, transitionSeconds } from '../motion';
 import { EasingCurves } from './EasingCurves';
 import { Glyph } from './Glyph';
@@ -17,6 +17,8 @@ interface Props {
   /** 移り変わりの先の演目。最後の演目では最初の演目 */
   next: EditableFormation;
   index: number;
+  /** 飛ばせる機体の数（整備中を除く。運航ページと同じ数） */
+  flyable: number;
   onPatch: (patch: Partial<EditableFormation>) => void;
   /** 終わりの、次の形へ移る所を再生する */
   onShowTransition: () => void;
@@ -25,15 +27,32 @@ interface Props {
 /** 色の選択肢。null は「演目の色」 */
 const COLOR_CHOICES: readonly (ThemePaletteKey | null)[] = [null, ...THEME_PALETTE_KEYS];
 
+/** 長さのつまみ。ファイルから読んだ 120 秒より長い演目では、選んだときの長さまで伸ばし直せる */
+function DurationSlider({ dur, onChange }: { dur: number; onChange: (dur: number) => void }) {
+  const [first] = useState(dur);
+  return (
+    <Slider
+      label="長さ"
+      {...LIMITS.dur}
+      max={longestDur(Math.max(first, dur))}
+      value={dur}
+      text={`${fmtSeconds(dur)} 秒`}
+      onChange={onChange}
+    />
+  );
+}
+
 /** 選んでいる演目の設定。つまみの下限は、機体どうしと海面に近づきすぎない所で止まる */
 export const Inspector = memo(function Inspector({
   formation: f,
   next,
   index,
+  flyable,
   onPatch,
   onShowTransition,
 }: Props) {
   const place = placementOf(f);
+  const spare = flyable - place.count;
   const slowest = slowestSpeed(f.dur);
   const speed = Math.max(slowest, f.speed);
 
@@ -44,19 +63,19 @@ export const Inspector = memo(function Inspector({
         {f.jp}
       </h2>
 
-      <Slider
-        label="長さ"
-        {...LIMITS.dur}
-        value={f.dur}
-        text={`${fmtSeconds(f.dur)} 秒`}
-        onChange={(dur) => onPatch({ dur })}
-      />
+      <DurationSlider key={f._uid} dur={f.dur} onChange={(dur) => onPatch({ dur })} />
       <Slider
         label="機数"
         {...LIMITS.drones}
         value={place.count}
         text={`${String(place.count)} 機`}
-        note={place.count > FLEET.available ? `いま飛べるのは ${String(FLEET.available)} 機` : null}
+        note={
+          <>
+            飛ばせる {flyable}・
+            {spare >= 0 ? `予備 ${String(spare)}` : <b>{String(-spare)} 機不足</b>}
+          </>
+        }
+        noteTitle="整備中を除いた機体の数と、この演目で使わずに残る数"
         onChange={(drones) => onPatch({ drones })}
       />
       <Slider

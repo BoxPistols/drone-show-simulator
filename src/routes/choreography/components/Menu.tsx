@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import { Fragment, useEffect } from 'react';
+import type { ReactNode } from 'react';
+import { useMenu } from '~/hooks/useMenu';
 
 export interface MenuItem {
   id: string;
@@ -23,10 +24,7 @@ interface Props {
   columns?: number;
 }
 
-/**
- * ボタンから開くメニュー。開くと最初の項目へ、閉じると開いたボタンへフォーカスを移す。
- * 矢印・Home・End で項目を移り、Esc・外側を押す・Tab で閉じる。
- */
+/** ボタンから開くメニュー。キーとフォーカスの動きは useMenu が持つ */
 export function Menu({
   button,
   buttonClass,
@@ -37,79 +35,26 @@ export function Menu({
   className = '',
   columns = 1,
 }: Props) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const menuId = useId();
+  const { open, close, menuRef, buttonProps, menuProps } = useMenu({ columns });
 
-  const close = useCallback((returnFocus: boolean) => {
-    setOpen(false);
-    if (returnFocus) buttonRef.current?.focus();
-  }, []);
-
+  // 画面の下に切れる位置で開いたら、全部が見える所まで送る（携帯の「追加」など）
   useEffect(() => {
-    if (!open) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    // 画面の下に切れる位置で開いたら、全部が見える所まで送る（携帯の「追加」など）
-    menuRef.current?.scrollIntoView({ block: 'nearest' });
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.target instanceof Node && !rootRef.current?.contains(e.target)) close(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open, close]);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const list = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-    const at = list.indexOf(document.activeElement as HTMLElement);
-    const n = list.length;
-    const to = (i: number) => (i + n) % n;
-    const moves: Record<string, number> = {
-      ArrowDown: to(at + columns),
-      ArrowUp: to(at - columns),
-      Home: 0,
-      End: n - 1,
-      ...(columns > 1 ? { ArrowRight: to(at + 1), ArrowLeft: to(at - 1) } : {}),
-    };
-    const next = moves[e.key];
-    if (next !== undefined) {
-      e.preventDefault();
-      list[next]?.focus();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      close(true);
-    } else if (e.key === 'Tab') {
-      close(false);
-    }
-  };
+    if (open) menuRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open, menuRef]);
 
   return (
-    <div className={`ch-menu ${className}`} ref={rootRef}>
+    <div className={`ch-menu ${className}`}>
       <button
-        ref={buttonRef}
+        {...buttonProps}
         type="button"
         className={buttonClass}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
         aria-label={buttonLabel}
         title={buttonTitle}
-        onClick={() => setOpen((v) => !v)}
       >
         {button}
       </button>
       {open && (
-        <div
-          ref={menuRef}
-          id={menuId}
-          className="ch-menu-list"
-          role="menu"
-          tabIndex={-1}
-          aria-label={menuLabel}
-          onKeyDown={onKeyDown}
-        >
+        <div {...menuProps} className="ch-menu-list" aria-label={menuLabel}>
           {items.map((item) => (
             <Fragment key={item.id}>
               {item.separated && <hr />}

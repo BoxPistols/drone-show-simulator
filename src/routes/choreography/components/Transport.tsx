@@ -9,6 +9,8 @@ interface Props {
   playing: boolean;
   time: number;
   totalDur: number;
+  /** 先頭に戻して再生する */
+  onPlayAll: () => void;
   onToggle: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -26,6 +28,7 @@ export function Transport({
   playing,
   time,
   totalDur,
+  onPlayAll,
   onToggle,
   onPrev,
   onNext,
@@ -41,6 +44,15 @@ export function Transport({
   return (
     <div className="ch-transport">
       <div className="tr-play">
+        <button
+          type="button"
+          className="ui-icon-btn"
+          onClick={onPlayAll}
+          aria-label="先頭から通して再生"
+          title="先頭から通して再生"
+        >
+          <Glyph name="restart" />
+        </button>
         <button
           type="button"
           className="ui-icon-btn"
@@ -70,7 +82,8 @@ export function Transport({
         </button>
       </div>
       <div className="tr-time">
-        <b>{fmtClock(time)}</b> / {fmtClock(totalDur)}
+        <b>{fmtClock(time)}</b>
+        <span className="tr-total"> / {fmtClock(totalDur)}</span>
       </div>
 
       <div className="tr-music">
@@ -82,7 +95,8 @@ export function Transport({
           title={audio ? `${audio.name}（押すと差し替え）` : '曲を読み込んで、振付と一緒に鳴らす'}
         >
           <Glyph name="music" size={18} />
-          <span>{audio ? audio.name : '音源を読み込む'}</span>
+          <span className="tr-song">{audio ? audio.name : '音源を読み込む'}</span>
+          {audio && <span className="tr-length">・{fmtClock(audio.duration)}</span>}
         </button>
         {audio && (
           <button

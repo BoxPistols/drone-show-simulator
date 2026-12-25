@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Icon } from '~/components/icons/Icon';
+import { useFleet } from '~/hooks/useFleet';
 import { useLatestRef } from '~/hooks/useLatestRef';
 import { useToast } from '~/hooks/useToast';
+import { useToday } from '~/hooks/useToday';
 import { FORMATIONS } from '~/lib/formations';
 import type { EditableFormation, FormationId } from '~/types/formations';
 import { FormationList } from './components/FormationList';
@@ -77,6 +79,7 @@ export function ChoreographyPage() {
   const starts = useMemo(() => startTimes(formations), [formations]);
   const totalDur = useMemo(() => totalDuration(formations), [formations]);
   const { show: showToast } = useToast();
+  const { flyable } = useFleet(useToday()).stats;
 
   // 保存した内容との違い
   const [savedText, setSavedText] = useState(opened.savedText);
@@ -252,10 +255,7 @@ export function ChoreographyPage() {
   };
   const onPresetLoad = (name: string) => {
     const preset = presets[name];
-    const res = readProgramme({
-      formations: preset?.formations,
-      meta: { bpm: preset?.bpm ?? bpm },
-    });
+    const res = readProgramme({ formations: preset?.formations, meta: { bpm: preset?.bpm } }, bpm);
     if (!res.ok) {
       showToast(`「${name}」を読めません：${res.error}`);
       return;
@@ -275,7 +275,7 @@ export function ChoreographyPage() {
       showToast('JSON として読めないファイルです');
       return;
     }
-    const res = readProgramme(data);
+    const res = readProgramme(data, latest.current.state.bpm);
     if (!res.ok) {
       showToast(`演目を読めません：${res.error}`);
       return;
@@ -291,14 +291,14 @@ export function ChoreographyPage() {
     const at = new Date();
     downloadJson(
       `astra-flock-show-${fileStamp(at)}.json`,
-      showFile({ formations, bpm }, audioInfo, at),
+      showFile({ formations, bpm }, audioInfo, flyable, at),
       2
     );
     showToast('演目をファイルに書き出しました');
   };
   const onExportPaths = () => {
     const at = new Date();
-    const data = flightPathFile({ formations, bpm }, audioInfo, at);
+    const data = flightPathFile({ formations, bpm }, audioInfo, flyable, at);
     const bytes = downloadJson(`astra-flock-flightpath-${fileStamp(at)}.json`, data);
     showToast(
       `${String(data.drones.length)} 機の経路を書き出しました（${(bytes / 1e6).toFixed(1)} MB）`
@@ -328,6 +328,10 @@ export function ChoreographyPage() {
     setPlaying(true);
   }, [latest, seek, setPlaying]);
 
+  const playAll = () => {
+    seek(0);
+    setPlaying(true);
+  };
   const goPrev = () => {
     const { index, local } = moment;
     jumpTo(local > REWIND_S || index === 0 ? index : index - 1);
@@ -391,6 +395,7 @@ export function ChoreographyPage() {
       formation={sel}
       next={formations[(selIdx + 1) % formations.length]!}
       index={selIdx}
+      flyable={flyable}
       onPatch={onPatch}
       onShowTransition={showTransition}
     />
@@ -503,6 +508,7 @@ export function ChoreographyPage() {
             playing={playing}
             time={time}
             totalDur={totalDur}
+            onPlayAll={playAll}
             onToggle={player.toggle}
             onPrev={goPrev}
             onNext={goNext}

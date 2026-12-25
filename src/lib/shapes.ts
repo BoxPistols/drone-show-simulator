@@ -63,7 +63,7 @@ function alongCurve(n: number, at: (t: number) => Vec3, closed: boolean): Vec3[]
   return out;
 }
 
-/** 球（半径 55m）。北極から南極へ黄金角で並べる（フィボナッチ球）。機体管理の「割当」の図も同じ並びで描く */
+/** 球（半径 55m）。北極から南極へ黄金角で並べる（フィボナッチ球） */
 export function fSphere(n: number): Float32Array {
   const out = new Float32Array(n * 3);
   const R = 55;

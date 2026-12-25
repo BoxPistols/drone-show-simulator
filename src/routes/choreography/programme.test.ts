@@ -98,8 +98,26 @@ describe('readProgramme', () => {
     programmeOf([{ ...initialFormations()[0], ...patch }]).formations[0]!;
 
   it('範囲の外の値を、つまみで選べる範囲に収める', () => {
-    const f = one({ dur: 9999, drones: 5000, altitude: -10, spread: 1, speed: 99 });
-    expect(f).toMatchObject({ dur: 120, drones: 660, altitude: 30, spread: 20, speed: 2.5 });
+    const f = one({ dur: 1, drones: 5000, altitude: -10, spread: 1, speed: 99 });
+    expect(f).toMatchObject({ dur: 5, drones: 660, altitude: 30, spread: 20, speed: 2.5 });
+  });
+
+  it('つまみの上限（120 秒）より長い演目は、書いてある長さのまま読む', () => {
+    expect(one({ dur: 187.5 }).dur).toBe(187.5);
+    // 壊れた値だけは 1 時間で止める
+    expect(one({ dur: 1e9 }).dur).toBe(3600);
+  });
+
+  it('BPM が書かれていなければ、渡した値を使う。書かれていれば、そちらを使う', () => {
+    const formations = initialFormations().slice(0, 1);
+    const bpmOf = (data: unknown, now?: number) => {
+      const res = readProgramme(data, now);
+      return res.ok ? res.programme.bpm : null;
+    };
+    expect(bpmOf(formations, 96)).toBe(96);
+    expect(bpmOf({ formations, meta: {} }, 96)).toBe(96);
+    expect(bpmOf({ formations, meta: { bpm: 140 } }, 96)).toBe(140);
+    expect(bpmOf(formations)).toBe(120);
   });
 
   it('数でない値は初期値にする', () => {
