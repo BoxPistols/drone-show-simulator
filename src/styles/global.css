@@ -47,6 +47,10 @@
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+  /* 選択中の物にフォーカスが乗ったときも見分けられるように、フォーカスの枠は太くする */
+  :focus-visible {
+    outline-width: 4px;
+  }
 }
 
 /* 動きを減らす設定の端末では、全体で変化を止める */

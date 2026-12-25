@@ -9,8 +9,9 @@ import { NAV_ITEMS } from './navItems';
  * 本文の <main> は各ページが 1 つずつ持つ（ここで重ねて付けない）。
  */
 export function AppShell() {
-  const { pathname } = useLocation();
-  usePageTitle(NAV_ITEMS.find((item) => item.to === pathname)?.title);
+  // 末尾に / が付いた URL（/fleet/）でも同じページが開くので、外してから探す
+  const path = useLocation().pathname.replace(/\/$/, '');
+  usePageTitle(NAV_ITEMS.find((item) => item.to === path)?.title);
   return (
     <>
       <a href="#main" className="skip-link">

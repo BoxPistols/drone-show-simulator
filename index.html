@@ -45,8 +45,7 @@
     <!--
       Web フォントは描画をブロックさせない。ここでは preload で取得だけ始め、
       main.tsx が rel="stylesheet" に切り替えて適用する（CSP の script-src 'self' を守るため onload 属性は使わない）。
-      ウェイトは実際に使う分だけ（Poppins 300/400/500, Shippori Mincho 500）。明朝の 400 と 500 は小さな文字では見分けがつかず、
-      CJK フォントは 1 ウェイトで数百 KB になるため 500 に統一している。
+      題字の明朝（Shippori Mincho 500）だけを使う。CJK のフォントは 1 ウェイトで数百 KB になるので、ほかの文字は端末の書体で出す。
     -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -54,7 +53,7 @@
       id="webfonts"
       rel="preload"
       as="style"
-      href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500&family=Shippori+Mincho:wght@500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500&display=swap"
     />
 
     <!-- JS が届く前に出す最小の画面。React がマウントすると置き換わる。色は styles/tokens.css の --bg と --accent と同じ値 -->

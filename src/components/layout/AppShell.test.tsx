@@ -51,6 +51,11 @@ describe('ページの枠', () => {
     expect(document.title).toBe(HOME_TITLE);
   });
 
+  it('末尾に / が付いた URL でも、同じ題名になる', () => {
+    renderAt('/schedule/');
+    expect(document.title).toBe('運航スケジュール — 星群');
+  });
+
   it('観賞ページにいる間だけ、明るい表示を選んでいても暗くする', async () => {
     const root = document.documentElement;
     const router = renderAt('/fleet');

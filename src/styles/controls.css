@@ -246,6 +246,7 @@
   left: 50%;
   bottom: max(24px, env(safe-area-inset-bottom, 0px));
   z-index: 1100;
+  width: max-content; /* left: 50% のままだと幅が画面の半分までになり、携帯で早く折り返す */
   max-width: calc(100vw - 32px);
   transform: translateX(-50%);
   opacity: 0;
