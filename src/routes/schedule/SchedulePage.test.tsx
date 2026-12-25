@@ -120,7 +120,7 @@ describe('<SchedulePage> 確認と担当', () => {
     window.localStorage.setItem(MAINT_KEY, JSON.stringify(changes));
     renderPage('/schedule?date=2026-04-25');
     expect(document.querySelector('.sc-ready')).toHaveTextContent('機体 649 / 660');
-    expect(panel().getByText(/飛ばせるのは 649機/)).toBeInTheDocument();
+    expect(panel().getByText(/整備中のため 11機足りません/)).toBeInTheDocument();
   });
 
   it('招集の文面を実際にコピーする', async () => {
@@ -163,6 +163,17 @@ describe('<SchedulePage> 予定の追加・編集・削除', () => {
     expect(day('2026-05-20')).toHaveAccessibleName(/港の夜/);
     fireEvent.click(panel().getByRole('button', { name: '本当に削除する' }));
     expect(day('2026-05-20')).not.toHaveAccessibleName(/港の夜/);
+  });
+
+  it('機体が足りる予定では、飛ばせる数を使う数の隣に出す', () => {
+    renderPage();
+    const form = openForm();
+    fireEvent.change(form.getByLabelText('名前'), { target: { value: '港の夜' } });
+    fireEvent.change(form.getByLabelText('機体の数'), { target: { value: '480' } });
+    fireEvent.click(form.getByRole('button', { name: '保存' }));
+    expect(document.querySelector('.sc-ready')).toHaveTextContent('機体 480 / 480');
+    expect(panel().getByText('飛ばせるのは 650機')).toBeInTheDocument();
+    expect(panel().queryByText(/足りません/)).not.toBeInTheDocument();
   });
 
   it('Enter だけでは保存せず、⌘ か Ctrl と一緒なら保存する。変換中は保存しない', () => {

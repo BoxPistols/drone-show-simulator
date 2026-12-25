@@ -656,3 +656,18 @@
     grid-template-columns: repeat(3, 1fr);
   }
 }
+
+/* ==== 端末が色を置き換える設定（ハイコントラスト） ====
+   塗りは地の色に置き換わって消えるので、稼働中の点と電池の帯をシステムの色で塗り直す */
+@media (forced-colors: active) {
+  .dg-cell.active::after {
+    background: CanvasText;
+  }
+  .bat-bar {
+    border: 1px solid CanvasText;
+  }
+  .bat-fill,
+  .bat-cell.low .bat-fill {
+    background: CanvasText;
+  }
+}

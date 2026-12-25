@@ -87,4 +87,36 @@ test.describe('Choreography editor', () => {
     );
     expect(overflow).toBe(0);
   });
+
+  test('幅を変えても、見出しと操作欄の右端のボタンが画面から出ない', async ({ page }) => {
+    await page.goto('/choreography');
+    for (const width of [1000, 760, 640, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const name of [/保存$/, '拡大']) {
+        await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+      }
+    }
+  });
+
+  test('120 秒より長い演目と、BPM の無いファイルを、書いてあるとおりに読み込む', async ({
+    page,
+  }) => {
+    await page.goto('/choreography');
+    const bpm = page.getByRole('textbox', { name: /拍の速さ/ });
+    await bpm.fill('96');
+    await bpm.blur();
+    await page.locator('input[accept*="json"]').setInputFiles({
+      name: 'long.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          schema: 'astra-flock-show/1',
+          formations: [{ id: 'long', typeId: 'bear', jp: '長い熊', en: 'Bear', dur: 200 }],
+        })
+      ),
+    });
+    await expect(page.locator('.form-item')).toHaveCount(1);
+    await expect(page.locator('.ch-sum')).toContainText('03:20');
+    await expect(bpm).toHaveValue('96');
+  });
 });

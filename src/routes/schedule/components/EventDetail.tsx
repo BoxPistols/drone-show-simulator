@@ -67,7 +67,8 @@ export function EventDetail({
           <li>
             <Icon name="drone" size={18} />
             {event.drones}機を使う
-            {upcoming && <span className="sub">飛ばせるのは {flyable}機</span>}
+            {/* 足りないときは、下の知らせに不足の数が出る */}
+            {upcoming && short <= 0 && <span className="sub">飛ばせるのは {flyable}機</span>}
           </li>
         )}
         {event.audience !== undefined && (

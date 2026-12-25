@@ -1,8 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-/** a11y.spec.ts と同じ基準（既知の負債は警告扱い、critical のみで落とす） */
-const ALLOWED_DEBT = new Set<string>(['color-contrast', 'region', 'aria-required-children']);
+/** a11y.spec.ts と同じ基準（critical と serious で落とす。region だけは見逃す） */
+const ALLOWED_DEBT = new Set<string>(['region']);
 
 test.describe('Per-drone view', () => {
   test('fleet drawer opens the show in drone view for that drone', async ({ page }) => {
@@ -71,7 +71,7 @@ test.describe('Per-drone view', () => {
       .exclude('#canvas-root canvas')
       .analyze();
     const blocking = results.violations.filter(
-      (v) => v.impact === 'critical' && !ALLOWED_DEBT.has(v.id)
+      (v) => (v.impact === 'critical' || v.impact === 'serious') && !ALLOWED_DEBT.has(v.id)
     );
     if (blocking.length > 0) console.error(JSON.stringify(blocking, null, 2));
     expect(blocking).toEqual([]);

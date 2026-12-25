@@ -670,3 +670,23 @@
     grid-template-columns: 1.6fr 1fr;
   }
 }
+
+/* ==== 端末が色を置き換える設定（ハイコントラスト） ====
+   塗りは地の色に置き換わって消えるので、マスの間の線と、今日の丸をシステムの色で塗り直す。
+   今日と選んだ日が同じ枠になると見分けられないので、枠は選んだ日だけに付ける */
+@media (forced-colors: active) {
+  .cal-grid {
+    background: CanvasText;
+  }
+  .cal-cell.other {
+    color: GrayText;
+  }
+  .cal-cell[aria-current='date']:not([aria-selected='true'], :focus-visible) {
+    outline: none;
+  }
+  .cal-cell[aria-current='date'] .cal-day {
+    forced-color-adjust: none;
+    background: CanvasText;
+    color: Canvas;
+  }
+}

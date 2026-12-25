@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 test.describe('Show page keyboard shortcuts', () => {
@@ -108,6 +109,25 @@ test.describe('Show page keyboard shortcuts', () => {
     // 部品にフォーカスがある Space は、その部品だけが受ける（二重に切り替わらない）
     await page.keyboard.press(' ');
     await expect(page.getByRole('button', { name: '再生 (Space)' })).toBeVisible();
+  });
+
+  test('横向きの小さい携帯でも、演目名を押して好きな演目へ移れる', async ({ page }) => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.goto('/?f=0');
+    const pick = page.getByRole('button', { name: /演目を選ぶ/ });
+    await expect(pick).toContainText('球体');
+    await pick.click();
+    const list = page.getByRole('menu', { name: '演目の一覧' });
+    await expect(list.getByRole('menuitemradio')).toHaveCount(9);
+    const axe = await new AxeBuilder({ page })
+      .include('.show-bar')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    await list.getByRole('menuitemradio', { name: /銀河/ }).click();
+    await expect(list).toBeHidden();
+    await expect(pick).toContainText('銀河');
+    await expect(pick).toContainText('9/9');
   });
 
   test('H hides and shows the controls', async ({ page }) => {

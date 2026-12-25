@@ -48,4 +48,20 @@ test.describe('運航スケジュール', () => {
     const wide = await page.locator('main').evaluate((el) => el.scrollWidth > el.clientWidth);
     expect(wide).toBe(false);
   });
+
+  test('整備に入れた機体は、運航と振付の飛ばせる数からも同じだけ減る', async ({ page }) => {
+    await page.goto('/schedule');
+    const ready = page.locator('.sc-ready');
+    await expect(ready).toContainText('機体 650 / 660');
+
+    // AS-001 は、見本のデータで稼働中の機体
+    await page.goto('/fleet?id=AS-001');
+    await page.getByRole('button', { name: '整備に入れる' }).click();
+    await page.goto('/schedule');
+    await expect(ready).toContainText('機体 649 / 660');
+    await page.goto('/choreography');
+    await expect(page.locator('.ch-note').filter({ hasText: '飛ばせる' })).toContainText(
+      '飛ばせる 649'
+    );
+  });
 });
