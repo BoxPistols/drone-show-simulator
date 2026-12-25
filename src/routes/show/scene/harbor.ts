@@ -1,9 +1,34 @@
-import { addLight, type City, DARK, dimmed, LAMP, mix, polar, SHORE, shoreRadius } from './layout';
+import {
+  addLight,
+  type Box,
+  type City,
+  DARK,
+  dimmed,
+  GROUND,
+  LAMP,
+  mix,
+  polar,
+  SHORE,
+  shoreRadius,
+  smooth,
+} from './layout';
 
 /** 湾の施設：つり橋・船・灯浮標と、湾の反対側の遠い灯 */
 
 /** つり橋の寸法（m）。桁の高さ・塔の高さ・中央から塔まで・塔からケーブルの端まで・桁の幅の半分 */
 export const BRIDGE = { deck: 40, tower: 118, half: 290, side: 170, wing: 15 } as const;
+/** 橋から街へ下りる高架の道。進む方位（度）・区切りの数・街側の高さ（m）・岸からの奥行き（m、建物の列の間） */
+export const RAMP = { turn: 15, parts: 24, low: 12, inland: 82 } as const;
+
+/** 窓の無い箱の、寸法のほかの値。light は照らされた壁の明るさ */
+const plain = (light: number, more: Partial<Pick<Box, 'fade' | 'floating' | 'wall'>> = {}) => ({
+  panel: null,
+  glow: 0,
+  wall: 1,
+  emit: [light, light * 1.05, light * 1.1] as const,
+  route: 0,
+  ...more,
+});
 
 /** 主ケーブルの高さ。along は橋の中央からの距離（m）。中央の径間は放物線、外の径間は端の桁へ下ろす */
 export function cableHeight(along: number): number {
@@ -13,6 +38,39 @@ export function cableHeight(along: number): number {
   const t = Math.min(1, (a - half) / side);
   // 外の径間も自重で少したるむ（中央で 9m）
   return mix(tower, deck, t) - 9 * 4 * t * (1 - t);
+}
+
+/** 桁の端が、両岸の塊の上へ載る長さ（m） */
+const LANDING = 36;
+
+/** 取り付け道路：橋の端から、岸の建物の裏を通って街へ下りる高架と、その街灯 */
+function addRamp(city: City, start: { x: number; z: number }): void {
+  const { turn, parts, low, inland } = RAMP;
+  const from = (Math.atan2(start.x, -start.z) * 180) / Math.PI;
+  const near = Math.hypot(start.x, start.z);
+  const road = Array.from({ length: parts + 1 }, (_, i) => {
+    const t = i / parts;
+    const az = from + turn * t;
+    const radius = mix(near, shoreRadius(az) + inland, smooth(0, 0.5, t));
+    const foot = radius > shoreRadius(az) ? GROUND : 0;
+    return { ...polar(az, radius), y: mix(BRIDGE.deck, low, smooth(0.05, 1, t)), foot };
+  });
+  for (let i = 1; i < road.length; i++) {
+    const [p, q] = [road[i - 1]!, road[i]!];
+    const [dx, dz] = [q.x - p.x, q.z - p.z];
+    const long = Math.hypot(dx, dz);
+    const yaw = Math.atan2(-dz, dx);
+    const y = (p.y + q.y) / 2 - 3;
+    // 継ぎ目に隙間が出ないよう、1m ずつ重ねる
+    const deck = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, yaw, y, w: long + 1, d: 15, h: 3 };
+    city.boxes.push({ ...deck, ...plain(0.016, { floating: true }) });
+    if (i % 2 === 0) continue;
+    city.boxes.push({ ...deck, y: p.foot, w: 2.5, d: 4, h: y - p.foot, ...plain(0.016) });
+    for (const side of [-6.5, 6.5]) {
+      const lamp = { x: p.x - (dz / long) * side, z: p.z + (dx / long) * side };
+      addLight(city, lamp, p.y + 6, dimmed(LAMP.soft, 0.78), 2.5, { streak: 0.1 });
+    }
+  }
 }
 
 export function addBridge(city: City, rand: () => number): void {
@@ -28,6 +86,7 @@ export function addBridge(city: City, rand: () => number): void {
     x: (a.x + b.x) / 2 + ux * along - uz * across,
     z: (a.z + b.z) / 2 + uz * along + ux * across,
   });
+  const yaw = Math.atan2(-uz, ux);
   const part = (
     along: number,
     across: number,
@@ -35,25 +94,10 @@ export function addBridge(city: City, rand: () => number): void {
     w: number,
     d: number,
     h: number,
-    light: number,
-    { fade = 1, floating = false, wall = 1 } = {}
-  ) =>
-    void city.boxes.push({
-      ...at(along, across),
-      y,
-      w,
-      d,
-      h,
-      yaw: Math.atan2(-uz, ux),
-      panel: null,
-      glow: 0,
-      wall,
-      emit: [light, light * 1.05, light * 1.1],
-      fade,
-      route: 0,
-      floating,
-    });
-  part(0, 0, deck - 4, span, wing * 2, 4, 0.016, { floating: true });
+    ...look: Parameters<typeof plain>
+  ) => void city.boxes.push({ ...at(along, across), yaw, y, w, d, h, ...plain(...look) });
+  // 桁は両端の塊の上まで延ばす
+  part(0, 0, deck - 4, span + 2 * LANDING, wing * 2, 4, 0.016, { floating: true });
   for (const s of [-half, half]) {
     // 塔：柱 2 本と横梁 3 本。桁の上からの照明で、桁のすぐ上がいちばん明るく、上ほど暗い
     for (const c of [-wing, wing]) {
@@ -76,16 +120,17 @@ export function addBridge(city: City, rand: () => number): void {
     }
   }
   for (const s of [-1, 1]) {
-    // アンカレイジ：主ケーブルを留めるコンクリートの塊。桁の端を受けて、橋を岸に着ける
-    part(s * (span / 2 + 18), 0, 0, 38, wing * 2 + 8, 25, 0.024, { fade: 0.4, wall: 0.5 });
-    part(s * (span / 2 + 10), 0, 25, 22, wing * 2 + 4, deck - 19, 0.016, { fade: 0.6, wall: 0.5 });
+    // アンカレイジ：主ケーブルを留めるコンクリートの塊。桁を下から受けて、橋を岸に着ける
+    part(s * (span / 2 + 18), 0, 0, 38, wing * 2 + 8, 25, 0.024, { fade: 0.6 });
+    part(s * (span / 2 + 14), 0, 25, 26, wing * 2, deck - 29, 0.016);
   }
+  addRamp(city, at(-span / 2 - LANDING, 0));
   for (const c of [-wing, wing]) {
     // ケーブルの灯と、桁の街灯
     for (let s = 6 - half - side; s <= half + side - 6; s += 10.5) {
       addLight(city, at(s, c), cableHeight(s), dimmed(LAMP.cool, 0.42), 2.2, { streak: 0.1 });
     }
-    for (let s = 8 - span / 2; s < span / 2; s += 25) {
+    for (let s = -17 - span / 2; s < span / 2; s += 25) {
       addLight(city, at(s, c), deck + 6, dimmed(LAMP.soft, 0.78), 2.7, {
         streak: 0.06 + 0.2 * rand(),
       });

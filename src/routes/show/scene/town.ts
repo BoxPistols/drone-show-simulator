@@ -5,6 +5,7 @@ import {
   DARK,
   dimmed,
   facing,
+  GROUND,
   LAMP,
   mix,
   type Panel,
@@ -59,8 +60,6 @@ const LOW_ROWS = [
  */
 const HALLS = { gap: 1.2, spread: 6.5, back: 24, width: [36, 96], height: [8, 13] } as const;
 
-/** 地面の高さ（m）。岸壁の分だけ海面より高い */
-const GROUND = 2;
 /** これより高い建物に赤い灯を付ける（m）。国内の航空障害灯の基準と同じ 60m */
 const BEACON_HEIGHT = 60;
 /** これより高い建物に避雷針を立てる（m）。見た目 */

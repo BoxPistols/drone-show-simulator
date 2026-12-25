@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { prng } from '~/lib/prng';
 import { makeCity } from './city';
-import { BRIDGE, cableHeight, ROUTES } from './harbor';
-import { type City, polar, shoreRadius } from './layout';
+import { BRIDGE, cableHeight, RAMP, ROUTES } from './harbor';
+import { type Box, type City, polar, shoreRadius } from './layout';
 import { addTown } from './town';
 
 const city = makeCity();
@@ -78,10 +78,31 @@ describe('makeCity', () => {
       const blocks = city.boxes.filter(
         (b) => b !== deck && b.panel === null && Math.hypot(b.x - x, b.z - z) < 30
       );
-      // 地面から桁の上まで積み上がっている
+      // 水面から桁の下の面まで積み上がっている
       expect(Math.min(...blocks.map((b) => b.y))).toBe(0);
-      expect(Math.max(...blocks.map((b) => b.y + b.h))).toBeGreaterThan(deck.y + deck.h);
+      expect(blocks.some((b) => Math.abs(b.y + b.h - deck.y) < 0.01)).toBe(true);
     }
+  });
+
+  it('carries the road from the bridge down into the town without a break', () => {
+    const deck = city.boxes.reduce((a, b) => (b.w > a.w ? b : a));
+    const road = city.boxes.filter((b) => b.floating && b.d === 15);
+    expect(road).toHaveLength(RAMP.parts);
+    const end = (b: Box, side: 1 | -1) => ({
+      x: b.x + (Math.cos(b.yaw) * b.w * side) / 2,
+      z: b.z - (Math.sin(b.yaw) * b.w * side) / 2,
+      top: b.y + b.h,
+    });
+    // 桁の右の端から始まり、次の区切りと継ぎ目でつながり、段差は 2.5m より小さい
+    let last = end(deck, -1);
+    for (const b of road) {
+      const next = end(b, -1);
+      expect(Math.hypot(next.x - last.x, next.z - last.z)).toBeLessThan(2);
+      expect(Math.abs(b.y + b.h - last.top)).toBeLessThan(2.5);
+      last = end(b, 1);
+    }
+    expect(last.top).toBeCloseTo(RAMP.low, 0);
+    expect(radius(last)).toBeGreaterThan(shoreRadius(azimuth(last)) + 60);
   });
 
   it('shows the two legs of each bridge tower side by side from the audience', () => {
@@ -97,6 +118,15 @@ describe('makeCity', () => {
         expect(Math.abs(angle(one!) - angle(other!)) * far).toBeGreaterThan(1.5 * one!.w);
       }
     }
+  });
+
+  it('marks the horizon with fishing lights on the open side, where there is no town', () => {
+    // 観客席と反対の側。水平線（目の高さ 6m で 8.7km）より手前で、どの 30 度にも 1 つはある
+    const off = city.lights.filter((l) => l.route === 0 && l.streak > 0 && radius(l) > 5000);
+    for (const l of off) expect(radius(l)).toBeLessThan(8700);
+    const turn = (l: { x: number; z: number }) => (azimuth(l) + 360) % 360;
+    for (const from of [140, 165, 190])
+      expect(off.some((l) => turn(l) >= from && turn(l) < from + 30)).toBe(true);
   });
 
   it('keeps the lights dimmer than the drones', () => {

@@ -35,6 +35,12 @@ describe('skyColor', () => {
     expect(high[2]).toBeGreaterThan(high[0]);
   });
 
+  it.each(KEYS)('leaves a visible horizon over the open sea in %s', (key) => {
+    // 海は、水平線の近くで数度上の空を映す。低い空がそれより明るいと、空と海の境が見える
+    const [low, above] = [skyColor(key, 180, 0), skyColor(key, 180, 4)].map(luminance);
+    expect(low).toBeGreaterThan(above! * 1.1);
+  });
+
   it.each(KEYS)('stays well below the light of the drones (1.0) in %s', (key) => {
     for (let az = -180; az < 180; az += 10) {
       for (let el = 0; el <= 90; el += 2)

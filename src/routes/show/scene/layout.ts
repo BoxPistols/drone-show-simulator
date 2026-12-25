@@ -114,6 +114,9 @@ export function addLight(
   city.lights.push({ x: at.x, z: at.z, y, color, size, blink: 0, route: 0, streak: 0, ...more });
 }
 
+/** 街の地面の高さ（m）。岸壁の分だけ海面より高い */
+export const GROUND = 2;
+
 /** 岸の区切り（度）：街の左右の端・橋がまたぐ水路の奥の端・岬の先 */
 export const SHORE = { cityLeft: -41, cityRight: 60, strait: -70, cape: -92 } as const;
 
