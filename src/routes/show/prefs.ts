@@ -53,7 +53,7 @@ const isUnit = (x: unknown): x is number => typeof x === 'number' && x >= 0 && x
 const isCamera = (x: unknown): x is CameraMode =>
   typeof x === 'string' && (CAMERA_MODES as readonly string[]).includes(x);
 
-/** 保存済み設定の検証。あとから増えた項目（lite, music, volume, camera）は無くても通し、既定値で補う */
+/** 保存済み設定の検証。あとから増えた項目（lite, wire, music, volume, camera）は無くても通し、既定値で補う */
 export function isPrefs(v: unknown): v is ShowPrefs {
   if (typeof v !== 'object' || v === null) return false;
   const p = v as Partial<ShowPrefs>;
@@ -66,6 +66,7 @@ export function isPrefs(v: unknown): v is ShowPrefs {
     typeof p.rotate === 'boolean' &&
     typeof p.glow === 'boolean' &&
     optional(p.lite, isBool) &&
+    optional(p.wire, isBool) &&
     optional(p.music, isBool) &&
     optional(p.volume, isUnit) &&
     optional(p.camera, isCamera) &&

@@ -94,3 +94,25 @@ test.describe('Per-drone view', () => {
     await ctx.close();
   });
 });
+
+test('線の表示に切り替えても 3D が動き続け、選択が残る', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: /演出設定/ }).click();
+  const wire = page.getByRole('switch', { name: '線の表示' });
+  await wire.click();
+  await expect(wire).toHaveAttribute('aria-checked', 'true');
+  await page.waitForTimeout(1500);
+  expect(errors).toEqual([]);
+  await page.reload();
+  await page.getByRole('button', { name: /演出設定/ }).click();
+  await expect(page.getByRole('switch', { name: '線の表示' })).toHaveAttribute(
+    'aria-checked',
+    'true'
+  );
+});

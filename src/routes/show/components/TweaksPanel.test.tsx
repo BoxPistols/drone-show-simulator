@@ -90,6 +90,17 @@ describe('<TweaksPanel>', () => {
     expect(add).toHaveAccessibleDescription('軽量モードでは、小窓を追加できません');
   });
 
+  it('線の表示を切り替えられ、その間は残像が効かないことを伝える', async () => {
+    const { props } = renderPanel({ prefs: { ...DEFAULT_PREFS, wire: true } });
+    const wire = screen.getByRole('switch', { name: '線の表示' });
+    expect(wire).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(wire);
+    expect(props.onToggle).toHaveBeenCalledWith('wire');
+    expect(screen.getByRole('switch', { name: '光の残像' })).toHaveAccessibleDescription(
+      '線の表示では出ません'
+    );
+  });
+
   it('is hidden from assistive tech when closed but stays in the DOM', () => {
     const { container } = renderPanel({ open: false });
     const panel = container.querySelector('#tweaks-panel');

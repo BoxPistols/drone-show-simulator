@@ -183,6 +183,11 @@ function startShow(
       stage.setLook({ size: state.droneSize, glow: state.glow, trails: state.trails });
       needsRender = true;
     }
+    if (state.wire !== (last?.wire ?? false)) {
+      stage.setWire(state.wire);
+      needsRender = true;
+    }
+    if (last && state.camera !== last.camera) stage.cut();
     if (inset.right !== lastInset?.right || inset.bottom !== lastInset?.bottom) {
       rig.setInset(inset);
       lastInset = { ...inset };
@@ -371,6 +376,7 @@ function startShow(
       dt,
     });
     if (moved) needsRender = true;
+    if (stage.step(dt)) needsRender = true;
     if (needsRender) aimCamera();
 
     // ---- 小窓 ----

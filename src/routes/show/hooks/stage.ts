@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DRONE_COUNT } from '~/lib/formations';
 import type { SkyKey } from '~/types/formations';
 import { createEnvironment, type SceneQuality } from '../scene/environment';
+import { createWireScene, type WireScene } from '../scene/wire';
 import { createDroneBodies } from './droneBodies';
 import { createDroneLights, pointScale } from './droneLights';
 import { createTrails } from './trails';
@@ -24,6 +25,12 @@ export interface Stage {
   setSky: (key: SkyKey) => void;
   setQuality: (q: SceneQuality) => void;
   setLook: (look: StageLook) => void;
+  /** 夜景の代わりに、線で描くか */
+  setWire: (on: boolean) => void;
+  /** 視点が切り替わった。線の表示では、画面を短く乱して知らせる */
+  cut: () => void;
+  /** 画面の乱れを dt 秒進める。描き直しが要れば true */
+  step: (dt: number) => boolean;
   /** 群れの姿を写し取る。moved は前回から群れを進めた時間（秒）で、残像の記録に使う */
   sync: (pose: FlockPose, moved: number) => void;
   /** 乗っている機体（-1 なら無し）。カメラの位置にある灯は、本体の絵では消す */
@@ -69,6 +76,9 @@ export function createStage(reducedMotion: boolean): Stage {
   let hostLit = true;
   let quality: SceneQuality = 'high';
   let look: StageLook = { size: 1, glow: true, trails: false };
+  /** 線の表示。初めて使うときに作る */
+  let wire: WireScene | null = null;
+  let wired = false;
   const center = new THREE.Vector3(0, 60, 0);
   /** 灯の平均の色（線形の RGB）。海面ともやの照り返しに使う */
   const tint = new THREE.Vector3();
@@ -113,6 +123,17 @@ export function createStage(reducedMotion: boolean): Stage {
       look = next;
       applyLook();
     },
+    setWire(on) {
+      wired = on;
+      if (!on) return;
+      wire ??= createWireScene({ positions, colors, reducedMotion });
+      wire.sync(source.positions);
+      wire.glitch.hit();
+    },
+    cut() {
+      if (wired) wire?.glitch.hit();
+    },
+    step: (dt) => wired && wire !== null && wire.glitch.step(dt),
     sync(pose, moved) {
       source = pose;
       const p = pose.positions;
@@ -132,6 +153,7 @@ export function createStage(reducedMotion: boolean): Stage {
       center.set(sum[0]!, sum[1]!, sum[2]!).divideScalar(DRONE_COUNT);
       tint.set(sum[3]!, sum[4]!, sum[5]!).divideScalar(DRONE_COUNT);
       environment.setGlow(tint.x, tint.y, tint.z, look.size);
+      if (wired) wire?.sync(p);
       if (trails.points.visible) trails.record(p, c, moved, host);
     },
     setHost(index) {
@@ -141,6 +163,10 @@ export function createStage(reducedMotion: boolean): Stage {
     },
     draw(renderer, camera, heightPx, elapsed, inset) {
       lightHost(inset);
+      if (wired && wire) {
+        wire.draw(renderer, camera, inset, quality !== 'lite');
+        return;
+      }
       const scale = pointScale(heightPx, camera);
       lights.setScale(scale);
       trails.setScale(scale);
@@ -158,6 +184,7 @@ export function createStage(reducedMotion: boolean): Stage {
       lights.dispose();
       trails.dispose();
       bodies.dispose();
+      wire?.dispose();
       scene.clear();
     },
   };

@@ -199,6 +199,12 @@ export const TweaksPanel = memo(function TweaksPanel({
         </SettingsGroup>
 
         <SettingsGroup title="光と空">
+          <Switch
+            label="線の表示"
+            hint="同じ舞台を、白黒の線と点だけで描きます。編隊を囲む枠と、海面からの高さも出ます。光の色・空・残像の設定は、戻すまで効きません"
+            on={prefs.wire}
+            onToggle={() => onToggle('wire')}
+          />
           <Tiles
             label="光の色"
             options={PALETTE_OPTIONS}
@@ -246,9 +252,15 @@ export const TweaksPanel = memo(function TweaksPanel({
           />
           <Switch
             label="光の残像"
-            hint={prefs.lite ? '軽量モードでは出ません' : undefined}
+            hint={
+              prefs.lite
+                ? '軽量モードでは出ません'
+                : prefs.wire
+                  ? '線の表示では出ません'
+                  : undefined
+            }
             on={prefs.trails}
-            disabled={prefs.lite}
+            disabled={prefs.lite || prefs.wire}
             onToggle={() => onToggle('trails')}
           />
         </SettingsGroup>

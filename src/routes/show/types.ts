@@ -16,6 +16,8 @@ export interface ShowPrefs {
   glow: boolean;
   /** 軽量モード。解像度の上限を 1 倍にし、残像・海の波と映り込み・近い機体の形を省き、星を減らす */
   lite: boolean;
+  /** 線の表示。夜景の代わりに、同じ舞台を白黒の線と点で描く */
+  wire: boolean;
   /** アンビエント音楽（Web Audio で生成。音源ファイルは持たない） */
   music: boolean;
   /** 音量 0..1 */
@@ -25,7 +27,7 @@ export interface ShowPrefs {
   speed: SpeedStep;
 }
 
-export type ToggleKey = 'trails' | 'rotate' | 'glow' | 'lite' | 'music';
+export type ToggleKey = 'trails' | 'rotate' | 'glow' | 'lite' | 'wire' | 'music';
 
 export const DEFAULT_PREFS: ShowPrefs = {
   palette: 'formation',
@@ -34,6 +36,7 @@ export const DEFAULT_PREFS: ShowPrefs = {
   rotate: true,
   glow: true,
   lite: false,
+  wire: false,
   music: false,
   volume: 0.6,
   camera: 'orbit',
