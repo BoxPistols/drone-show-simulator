@@ -50,14 +50,16 @@ test.describe('運航スケジュール', () => {
   });
 
   test('整備に入れた機体は、運航と振付の飛ばせる数からも同じだけ減る', async ({ page }) => {
-    await page.goto('/schedule');
+    // 次の予定が整備の日だと、機体の数が出ない。日によって結果が変わらないよう、今日を決めておく
+    await page.clock.setFixedTime('2026-04-19T10:00:00+09:00');
+    await page.goto('/schedule?date=2026-04-25');
     const ready = page.locator('.sc-ready');
     await expect(ready).toContainText('機体 650 / 660');
 
     // AS-001 は、見本のデータで稼働中の機体
     await page.goto('/fleet?id=AS-001');
     await page.getByRole('button', { name: '整備に入れる' }).click();
-    await page.goto('/schedule');
+    await page.goto('/schedule?date=2026-04-25');
     await expect(ready).toContainText('機体 649 / 660');
     await page.goto('/choreography');
     await expect(page.locator('.ch-note').filter({ hasText: '飛ばせる' })).toContainText(
