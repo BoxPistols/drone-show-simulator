@@ -1,49 +1,59 @@
 /**
- * Global resets and SPA-wide rules layered on top of tokens.css + chrome.css.
- * Imported once from src/main.tsx.
+ * 全ページで読む CSS。src/main.tsx が 1 回だけ読み込む。
+ * 並びに意味がある：変数 → 枠 → 初期化 → 部品（reset.css の button の指定を controls.css が上書きする）
  */
 @import './tokens.css';
 @import './chrome.css';
 @import './reset.css';
+@import './controls.css';
 
-html,
-body,
 #root {
   height: 100%;
-  background: var(--ink-solid, #02030a);
-  color: var(--text-0, #f4f6fb);
 }
 
-/* Skip link for keyboard / screen-reader users */
+/* キーボードと読み上げの利用者が、メニューを飛ばして本文へ移るためのリンク。フォーカスしたときだけ見える */
 .skip-link {
   position: absolute;
-  top: -40px;
+  top: 8px;
   left: 8px;
-  z-index: 1000;
-  padding: 8px 14px;
-  background: var(--moon, #31a9c7);
-  color: #02030a;
-  font-family: 'Poppins', sans-serif;
-  font-size: 12px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  border-radius: 6px;
+  z-index: 1200;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--fs-md);
   text-decoration: none;
+  transform: translateY(-200%);
 }
 .skip-link:focus {
-  top: 8px;
-  outline: 2px solid #fff;
-  outline-offset: 2px;
+  transform: none;
 }
 
-/* Universal focus ring (override per-component when needed) */
 :focus-visible {
-  outline: 2px solid var(--moon, #31a9c7);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 
-/* Reduced-motion preference: damp transitions globally */
+/* 端末が色を置き換える設定（ハイコントラスト）では面の色が消えるので、選択中を枠で示す */
+@media (forced-colors: active) {
+  [aria-selected='true'],
+  [aria-checked='true'],
+  [aria-pressed='true'],
+  [aria-current],
+  label:has(input[type='radio']:checked) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* 選択中の物にフォーカスが乗ったときも見分けられるように、フォーカスの枠は太くする */
+  :focus-visible {
+    outline-width: 4px;
+  }
+}
+
+/* 動きを減らす設定の端末では、全体で変化を止める */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -53,40 +63,4 @@ body,
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* route のチャンク読込に失敗したときの画面 */
-.route-error {
-  min-height: 100vh;
-  display: grid;
-  place-content: center;
-  gap: 10px;
-  padding: 32px 16px;
-  text-align: center;
-  color: var(--text-0, #f4f6fb);
-}
-.route-error-title {
-  font-family: 'Shippori Mincho', 'Yu Mincho', serif;
-  font-size: 22px;
-  letter-spacing: 0.08em;
-  margin: 0 0 6px;
-}
-.route-error p {
-  color: var(--text-1, rgba(255, 255, 255, 0.78));
-  font-size: 14px;
-}
-.route-error-detail {
-  font-size: 11px;
-  color: var(--text-3, rgba(255, 255, 255, 0.32));
-  background: transparent;
-}
-.route-error button {
-  margin: 14px auto 0;
-  padding: 10px 22px;
-  border-radius: 8px;
-  border: 1px solid var(--moon, #31a9c7);
-  background: var(--moon, #31a9c7);
-  color: #02030a;
-  font-size: 13px;
-  cursor: pointer;
 }

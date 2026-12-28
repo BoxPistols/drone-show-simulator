@@ -82,6 +82,39 @@ describe('createResolutionController', () => {
     expect(feed(ctrl, clock, 90, 45)).toEqual([{ type: 'dpr', dpr: 1.25 }]);
   });
 
+  it('judges a very slow device by time instead of waiting for the full frame count', () => {
+    const { ctrl, clock } = make();
+    // 100ms ずつなら 30 枚（3 秒）で判定する
+    expect(feed(ctrl, clock, 29, 100)).toEqual([]);
+    expect(feed(ctrl, clock, 1, 100)).toEqual([{ type: 'dpr', dpr: 0.75 }]);
+  });
+
+  it('goes straight down to the resolution that should keep up, assuming the time follows the pixel count', () => {
+    // 40ms に収めるには、60ms なら 1.5 × √(40/60) = 1.22 倍以下。段の上では 1.0
+    const { ctrl, clock } = make();
+    expect(feed(ctrl, clock, 90, 60).at(0)).toEqual({ type: 'dpr', dpr: 1 });
+    // 50ms なら 1.34 倍以下なので、1 段で足りる
+    const mild = make();
+    expect(feed(mild.ctrl, mild.clock, 90, 50).at(0)).toEqual({ type: 'dpr', dpr: 1.25 });
+  });
+
+  it('reaches lite mode even when every frame takes longer than 250 ms (no GPU)', () => {
+    const { ctrl, clock } = make();
+    expect(feed(ctrl, clock, 8, 400)).toEqual([{ type: 'dpr', dpr: 0.75 }]);
+    // 見た目が変わる軽量モードは、下限の解像度でも 2 窓続けて遅いのを確かめてから
+    expect(feed(ctrl, clock, 8, 400)).toEqual([]);
+    expect(feed(ctrl, clock, 8, 400)).toEqual([{ type: 'lite' }]);
+    expect(clock.now - START).toBeLessThan(15_000);
+  });
+
+  it('one long hitch does not lower the resolution', () => {
+    const { ctrl, clock } = make();
+    // 初めて使うシェーダーの準備で 0.9 秒止まった窓
+    expect(feed(ctrl, clock, 1, 900)).toEqual([]);
+    expect(feed(ctrl, clock, 180, FAST)).toEqual([]);
+    expect(ctrl.dpr).toBe(1.5);
+  });
+
   it('a single fast window between slow ones resets the lite streak (hysteresis)', () => {
     const { ctrl, clock } = make();
     feed(ctrl, clock, 270, SLOW); // → 0.75

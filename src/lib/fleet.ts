@@ -29,6 +29,8 @@ export interface FleetStats {
   standby: number;
   maint: number;
   lowBat: number;
+  /** 飛ばせる機体。整備中だけを除く（充電中と待機は、公演の時刻までに飛ばせる） */
+  flyable: number;
 }
 
 const STATUS_DIST: readonly { status: DroneStatus; count: number }[] = [
@@ -40,8 +42,8 @@ const STATUS_DIST: readonly { status: DroneStatus; count: number }[] = [
 
 /**
  * Generates the canonical 660-drone roster with deterministic-but-realistic
- * battery / flight / firmware data. Same seed (42) used in the legacy build,
- * so the entire fleet is byte-identical to the previous SPA on any cell.
+ * battery / flight / firmware data. The seeds are fixed, so every call returns
+ * the same fleet.
  */
 export function generateFleet(): Drone[] {
   const out: Drone[] = [];
@@ -55,8 +57,9 @@ export function generateFleet(): Drone[] {
     [statusDist[i], statusDist[j]] = [statusDist[j]!, statusDist[i]!];
   }
 
+  // 機体ごとに種を変えると、線形合同法では番号順に電池の残量などが規則正しく並んでしまう。1 本の列から順に取る
+  const rr = prng(7);
   for (let i = 0; i < FLEET.total; i++) {
-    const rr = prng(i * 7 + 1);
     const id = droneIdFromIndex(i);
     const status = statusDist[i] ?? 'active';
     const bat =
@@ -95,18 +98,11 @@ export function generateFleet(): Drone[] {
 }
 
 export function fleetStats(drones: readonly Drone[]): FleetStats {
-  const s: FleetStats = { active: 0, charging: 0, standby: 0, maint: 0, lowBat: 0 };
+  const s: FleetStats = { active: 0, charging: 0, standby: 0, maint: 0, lowBat: 0, flyable: 0 };
   for (const d of drones) {
     s[d.status]++;
     if (d.bat < 25) s.lowBat++;
+    if (d.status !== 'maint') s.flyable++;
   }
   return s;
 }
-
-export const STATUS_META: Readonly<Record<DroneStatus, { jp: string; en: string; chip: string }>> =
-  Object.freeze({
-    active: { jp: '稼働中', en: 'Active', chip: 'chip-ok' },
-    charging: { jp: '充電中', en: 'Charging', chip: 'chip-warn' },
-    standby: { jp: '待機', en: 'Standby', chip: 'chip-standby' },
-    maint: { jp: '整備', en: 'Maintenance', chip: 'chip-err' },
-  });

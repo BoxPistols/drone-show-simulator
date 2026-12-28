@@ -22,19 +22,21 @@ const ROUTES = [
 ] as const;
 
 /**
- * Rules excluded from the gate (still scanned, still printed to the
- * console, but don't fail the build). These are heritage design issues
- * tracked for a follow-up token-driven design pass:
- *   - color-contrast: legacy palette uses 9px text at 2.8:1 in places
+ * Rules excluded from the gate (still scanned, still printed to the console, but don't fail the build).
  *   - region: parts of the show overlay aren't wrapped in landmarks
- *   - aria-required-children: axe can't traverse the calendar's
- *     `display:contents` row wrappers (semantics are correct in the
- *     accessibility tree; this is a known axe limitation)
  */
-const ALLOWED_DEBT = new Set<string>(['color-contrast', 'region', 'aria-required-children']);
+const ALLOWED_DEBT = new Set<string>(['region']);
 
-for (const route of ROUTES) {
-  test(`${route.label} has no critical a11y violations (axe)`, async ({ page }) => {
+const CASES = ROUTES.flatMap((route) =>
+  (['light', 'dark'] as const).map((colorScheme) => ({ ...route, colorScheme }))
+);
+
+for (const route of CASES) {
+  test(`${route.label} (${route.colorScheme}) has no critical a11y violations (axe)`, async ({
+    page,
+  }) => {
+    test.slow(route.path === '/fleet', '660 マスの対比を 1 つずつ計算するので時間がかかる');
+    await page.emulateMedia({ colorScheme: route.colorScheme });
     await page.goto(route.path);
     await expect(page.getByRole(route.anchor.role, { name: route.anchor.name })).toBeVisible();
 
@@ -43,12 +45,11 @@ for (const route of ROUTES) {
       .exclude('#canvas-root canvas')
       .analyze();
 
+    // color-contrast の深刻度は serious なので、critical だけを止めると素通りする
     const blocking = results.violations.filter(
-      (v) => v.impact === 'critical' && !ALLOWED_DEBT.has(v.id)
+      (v) => (v.impact === 'critical' || v.impact === 'serious') && !ALLOWED_DEBT.has(v.id)
     );
-    const warnings = results.violations.filter(
-      (v) => v.impact === 'serious' || ALLOWED_DEBT.has(v.id)
-    );
+    const warnings = results.violations.filter((v) => ALLOWED_DEBT.has(v.id));
 
     if (warnings.length > 0) {
       console.warn(

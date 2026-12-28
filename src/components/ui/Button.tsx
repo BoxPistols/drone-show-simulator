@@ -4,22 +4,19 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 export type ButtonVariant = 'primary' | 'ghost' | 'danger' | 'icon';
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
+  /** primary は 1 画面に 1 つだけ。icon は絵だけのボタン（aria-label を必ず付ける） */
   variant?: ButtonVariant;
   children: ReactNode;
 }
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
-  primary: 'ch-btn primary',
-  ghost: 'ch-btn ghost',
-  danger: 'ch-btn ghost danger',
-  icon: 'ch-btn ghost ch-icon',
+  primary: 'ui-btn primary',
+  ghost: 'ui-btn',
+  danger: 'ui-btn danger',
+  icon: 'ui-icon-btn',
 };
 
-/**
- * Reuses the legacy .ch-btn styles (defined in choreography page CSS) so the
- * visual treatment stays identical during the SPA migration. Will be replaced
- * with a token-driven variant system in P9.
- */
+/** 共通のボタン。見た目は styles/controls.css */
 export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
   { variant = 'ghost', className, type = 'button', children, ...rest },
   ref

@@ -15,7 +15,12 @@ export type FormationId = (typeof FORMATION_IDS)[number];
 export const EASING_NAMES = ['Linear', 'Ease-in', 'Ease-out', 'Ease-both', 'Elastic'] as const;
 export type EasingName = (typeof EASING_NAMES)[number];
 
-export const PALETTE_KEYS = ['aurora', 'sakura', 'ember', 'mono', 'flock'] as const;
+/** テーマの配色。どの演目もこの色で塗る */
+export const THEME_PALETTE_KEYS = ['aurora', 'sakura', 'ember', 'mono', 'flock'] as const;
+export type ThemePaletteKey = (typeof THEME_PALETTE_KEYS)[number];
+
+/** 配色。'formation' は演目ごとに決めた色（既定）、ほかはテーマの配色 */
+export const PALETTE_KEYS = ['formation', ...THEME_PALETTE_KEYS] as const;
 export type PaletteKey = (typeof PALETTE_KEYS)[number];
 
 export const SKY_KEYS = ['night', 'twilight', 'dawn'] as const;
@@ -39,9 +44,6 @@ export interface FleetSnapshot {
   readonly charging: number;
   readonly standby: number;
   readonly maint: number;
-  readonly available: number;
-  readonly nonFlyable: number;
-  readonly reservable: number;
 }
 
 export interface BaseFormation {
@@ -50,6 +52,7 @@ export interface BaseFormation {
   readonly en: string;
   readonly desc: string;
   readonly dur: number;
+  /** 画面の見本や帯に使う、演目を代表する 1 色。機体の色の割り当ては formationColors() */
   readonly color: string;
 }
 

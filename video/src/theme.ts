@@ -1,7 +1,8 @@
 import { loadFont } from '@remotion/fonts';
 import { staticFile } from 'remotion';
 
-// アプリと同じ書体。見出しは明朝、英字のアクセントは Poppins、日本語の本文は Noto Sans JP。
+// 題字と演目名の明朝（Shippori Mincho）はアプリと同じ。アプリのほかの文字は端末の書体で出るが、
+// 動画は書き出す環境で変わらないように、日本語の本文を Noto Sans JP、英字の飾りを Poppins に決めている。
 // 動画で使う文字だけの woff2 を public/fonts に置いてある（scripts/fonts.mjs で作る）。
 // 書き出しはネットワークに頼らない
 export const FONT_MINCHO = 'Shippori Mincho';
@@ -25,7 +26,7 @@ for (const f of FILES) {
   });
 }
 
-/** アプリの配色（src/routes/show/show.css と src/styles/tokens.css に合わせる） */
+/** 動画の配色。機体の色はアプリの演目の色を使う（DroneCloud.tsx） */
 export const COLORS = {
   sky0: '#02030a',
   sky1: '#070a1a',
@@ -37,6 +38,3 @@ export const COLORS = {
   glow: '#31a9c7',
   pink: '#ff69b4',
 } as const;
-
-/** 既定のパレット「極光」。アプリの PALETTES.aurora と同じ */
-export const AURORA = ['#31a9c7', '#d429e0', '#98ff9e', '#ffe58a'] as const;

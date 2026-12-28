@@ -1,13 +1,10 @@
 interface Props {
   size?: number;
-  /** Decorative by default; pass `title` to make it labeled. */
+  /** ふだんは飾り。名前として読み上げたいときだけ渡す */
   title?: string;
 }
 
-/**
- * Astra Flock signature — a stylized starburst on a moonstone→indigo gradient.
- * Mirrors the SVG used in the legacy drone-show.html top brand mark.
- */
+/** 星群の印（上向きの矢じり）。色は置く側の文字色に従い、地の色は置く側が付ける */
 export function BrandMark({ size = 22, title }: Props) {
   const labelled = Boolean(title);
   return (

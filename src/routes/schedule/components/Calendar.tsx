@@ -1,134 +1,164 @@
-import { useMemo } from 'react';
-import { DOW_EN, DOW_JP, EVENTS, MONTH_EN, dateKey, type ScheduleEvent } from '~/data/schedule';
+import { useEffect, useMemo, useRef } from 'react';
+import type { KeyboardEvent } from 'react';
+import { Icon } from '~/components/icons/Icon';
+import { TYPE_META, type EventType, type ScheduleEvent } from '~/data/schedule';
+import { addDays, formatDay, noonOf } from '~/hooks/dates';
+import { monthOf, monthWeeks, sameDayIn } from '../month';
 
-interface Cell {
-  day: number;
-  key: string;
-  other: boolean;
-}
+const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'] as const;
+const TYPES: readonly EventType[] = ['show', 'rehearsal', 'maint'];
 
 interface Props {
-  year: number;
-  monthIndex: number;
+  /** 表示する月（YYYY-MM） */
+  month: string;
+  /** 選んでいる日（YYYY-MM-DD） */
   selectedDate: string;
   todayKey: string;
+  /** 日付 → その日の予定（時刻の早い順） */
+  events: ReadonlyMap<string, readonly ScheduleEvent[]>;
   onPrev: () => void;
   onToday: () => void;
   onNext: () => void;
   onSelect: (key: string) => void;
 }
 
+/** 矢印で動いた先の日付。動かすキーでなければ null */
+function nextDate(key: string, date: string): string | null {
+  const dow = noonOf(date).getDay();
+  switch (key) {
+    case 'ArrowLeft':
+      return addDays(date, -1);
+    case 'ArrowRight':
+      return addDays(date, 1);
+    case 'ArrowUp':
+      return addDays(date, -7);
+    case 'ArrowDown':
+      return addDays(date, 7);
+    case 'Home':
+      return addDays(date, -dow);
+    case 'End':
+      return addDays(date, 6 - dow);
+    case 'PageUp':
+      return sameDayIn(date, -1);
+    case 'PageDown':
+      return sameDayIn(date, 1);
+    default:
+      return null;
+  }
+}
+
+/** 月の表。タブで止まるのは 1 日だけで、中は矢印で動く（動いた先の日の予定がそのまま横に出る） */
 export function Calendar({
-  year,
-  monthIndex,
+  month,
   selectedDate,
   todayKey,
+  events,
   onPrev,
   onToday,
   onNext,
   onSelect,
 }: Props) {
-  const cells = useMemo<Cell[]>(() => {
-    const first = new Date(year, monthIndex, 1);
-    const startDow = first.getDay();
-    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-    const prevDays = new Date(year, monthIndex, 0).getDate();
-    const out: Cell[] = [];
-    for (let i = 0; i < startDow; i++) {
-      const day = prevDays - startDow + 1 + i;
-      out.push({ day, key: dateKey(year, monthIndex - 1, day), other: true });
-    }
-    for (let d = 1; d <= daysInMonth; d++) {
-      out.push({ day: d, key: dateKey(year, monthIndex, d), other: false });
-    }
-    while (out.length % 7 !== 0) {
-      const d = out.length - startDow - daysInMonth + 1;
-      out.push({ day: d, key: dateKey(year, monthIndex + 1, d), other: true });
-    }
-    return out;
-  }, [year, monthIndex]);
+  const weeks = useMemo(() => monthWeeks(month), [month]);
+  const [year, monthNumber] = month.split('-').map(Number);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const movedByKey = useRef(false);
 
-  const monthLabel = MONTH_EN[monthIndex] ?? '';
+  // 表示中の月に選んだ日が無いときは、1 日で止まる
+  const shown = weeks.some((w) => w.includes(selectedDate));
+  const tabStop = shown ? selectedDate : `${month}-01`;
+
+  // 矢印で月をまたぐと表が作り直されるので、描き終わってからフォーカスを移す
+  useEffect(() => {
+    if (!movedByKey.current) return;
+    movedByKey.current = false;
+    gridRef.current?.querySelector<HTMLElement>(`[data-date="${selectedDate}"]`)?.focus();
+  }, [selectedDate]);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !(e.target instanceof HTMLElement)) return;
+    const from = e.target.dataset.date;
+    const next = from ? nextDate(e.key, from) : null;
+    if (!next) return;
+    e.preventDefault();
+    movedByKey.current = true;
+    onSelect(next);
+  };
+
+  const cellLabel = (key: string) =>
+    [
+      formatDay(key, todayKey),
+      key === todayKey && '今日',
+      ...(events.get(key) ?? []).map((e) => `${TYPE_META[e.type].label} ${e.title} ${e.time}`),
+    ]
+      .filter(Boolean)
+      .join('、');
 
   return (
-    <section
-      className="sc-cal"
-      aria-label={`${String(year)} 年 ${String(monthIndex + 1)} 月のカレンダー`}
-    >
+    <section className="sc-cal" aria-label="カレンダー">
       <div className="cal-nav">
-        <h2 className="cal-month" style={{ margin: 0 }}>
-          {year}年 {monthIndex + 1}月<span className="en">{monthLabel}</span>
+        <h2 aria-live="polite">
+          {year}年 {monthNumber}月
         </h2>
-        <div className="cal-arrows">
-          <button
-            type="button"
-            className="cal-arr"
-            onClick={onPrev}
-            aria-label="前の月"
-            title="前の月"
-          >
-            ‹
-          </button>
-          <button type="button" className="cal-arr" onClick={onToday} title="今月">
-            今月
-          </button>
-          <button
-            type="button"
-            className="cal-arr"
-            onClick={onNext}
-            aria-label="次の月"
-            title="次の月"
-          >
-            ›
-          </button>
-        </div>
+        <button type="button" className="ui-icon-btn" onClick={onPrev} aria-label="前の月">
+          <Icon name="prev" />
+        </button>
+        <button type="button" className="ui-icon-btn" onClick={onNext} aria-label="次の月">
+          <Icon name="next" />
+        </button>
+        <button type="button" className="ui-btn" onClick={onToday}>
+          今日
+        </button>
+        <ul className="cal-legend" aria-label="印の意味">
+          {TYPES.map((t) => (
+            <li key={t} className={t}>
+              <Icon name={TYPE_META[t].icon} size={16} />
+              {TYPE_META[t].label}
+            </li>
+          ))}
+        </ul>
       </div>
-      <div className="cal-grid" role="grid" aria-label="日付グリッド">
-        {/* role=row wrappers use display:contents so the CSS grid layout
-            is preserved while satisfying axe-core's aria-required-children. */}
-        <div role="row" style={{ display: 'contents' }}>
-          {DOW_JP.map((d, i) => (
-            <div
-              key={d}
-              role="columnheader"
-              className={`cal-dow ${i === 0 ? 'sun' : ''} ${i === 6 ? 'sat' : ''}`}
-            >
-              {d} · {DOW_EN[i]}
+
+      <div
+        ref={gridRef}
+        className="cal-grid"
+        role="grid"
+        aria-label="日付グリッド"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+      >
+        <div role="row" className="cal-row cal-dows">
+          {WEEKDAYS.map((d) => (
+            <div key={d} role="columnheader">
+              {d}
             </div>
           ))}
         </div>
-        {Array.from({ length: Math.ceil(cells.length / 7) }, (_, rowIdx) => (
-          <div role="row" style={{ display: 'contents' }} key={`row-${String(rowIdx)}`}>
-            {cells.slice(rowIdx * 7, rowIdx * 7 + 7).map((c, i) => {
-              const ev: ScheduleEvent | undefined = EVENTS[c.key];
-              const isToday = c.key === todayKey;
-              const isSel = c.key === selectedDate;
+        {weeks.map((week) => (
+          <div role="row" className="cal-row" key={week[0]}>
+            {week.map((key) => {
+              const list = events.get(key) ?? [];
               return (
                 <button
+                  key={key}
                   type="button"
                   role="gridcell"
-                  key={`${c.key}-${String(rowIdx * 7 + i)}`}
-                  className={`cal-cell ${c.other ? 'other' : ''} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}`}
-                  onClick={() => {
-                    if (!c.other) onSelect(c.key);
-                  }}
-                  disabled={c.other}
-                  aria-current={isSel ? 'date' : undefined}
-                  aria-label={`${c.key}${ev ? `: ${ev.title}` : ''}`}
+                  data-date={key}
+                  className={monthOf(key) === month ? 'cal-cell' : 'cal-cell other'}
+                  tabIndex={key === tabStop ? 0 : -1}
+                  aria-selected={key === selectedDate}
+                  aria-current={key === todayKey ? 'date' : undefined}
+                  aria-label={cellLabel(key)}
+                  onClick={() => onSelect(key)}
                 >
-                  <span className="cal-day">{c.day}</span>
-                  {ev && (
-                    <span className="cal-events">
-                      <span className={`cal-ev ${ev.type}`}>
-                        {ev.time} · {ev.title}
-                      </span>
+                  <span className="cal-day">{Number(key.slice(8))}</span>
+                  {list.slice(0, 2).map((e) => (
+                    <span key={e.id} className={`cal-ev ${e.type}`}>
+                      <Icon name={TYPE_META[e.type].icon} size={14} />
+                      <span className="cal-time">{e.time}</span>
+                      <span className="cal-title">{e.title}</span>
                     </span>
-                  )}
-                  {ev?.type === 'show' && (
-                    <span className="cal-weather" title="晴れ" aria-hidden="true">
-                      ☾
-                    </span>
-                  )}
+                  ))}
+                  {list.length > 2 && <span className="cal-more">ほか{list.length - 2}件</span>}
                 </button>
               );
             })}

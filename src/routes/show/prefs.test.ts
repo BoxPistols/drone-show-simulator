@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPrefs, prefsReducer, withDefaults } from './prefs';
+import { isPrefs, PREFS_VERSION, prefsReducer, withDefaults } from './prefs';
 import { DEFAULT_PREFS } from './types';
 
 const legacy = {
@@ -25,6 +25,18 @@ describe('isPrefs', () => {
     expect(filled.volume).toBe(0.6);
     expect(filled.camera).toBe('orbit');
     expect(filled.palette).toBe('sakura');
+  });
+
+  it('既定は「演目の色」。版の番号の無い aurora は以前の既定なので、「演目の色」に読み替える', () => {
+    expect(DEFAULT_PREFS.palette).toBe('formation');
+    const saved = { ...legacy, palette: 'aurora' };
+    expect(isPrefs(saved)).toBe(true);
+    expect(withDefaults(saved as never).palette).toBe('formation');
+    // いまの版で選んだ aurora は、そのまま使う
+    const chosen = { ...saved, v: PREFS_VERSION };
+    expect(isPrefs(chosen)).toBe(true);
+    expect(withDefaults(chosen as never)).toMatchObject({ palette: 'aurora', sky: 'dawn' });
+    expect(withDefaults(chosen as never)).not.toHaveProperty('v');
   });
 
   it('validates the newer fields when present', () => {

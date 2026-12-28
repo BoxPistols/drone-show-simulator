@@ -21,7 +21,7 @@ test.describe('SPA smoke', () => {
   test('Choreography page renders the timeline', async ({ page }) => {
     await page.goto('/choreography');
     await expect(page.getByRole('heading', { name: '振付エディタ' })).toBeVisible();
-    await expect(page.getByText('Programme Timeline')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'タイムライン' })).toBeVisible();
   });
 
   test('Schedule page renders the calendar grid', async ({ page }) => {

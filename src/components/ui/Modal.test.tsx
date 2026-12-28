@@ -34,6 +34,22 @@ describe('<Modal>', () => {
     expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
   });
 
+  it('starts at the chosen radio button and wraps around it', async () => {
+    render(
+      <Modal open onClose={() => {}} label="radio">
+        <input type="radio" name="kind" aria-label="本番" />
+        <input type="radio" name="kind" aria-label="リハ" defaultChecked />
+        <button type="button">保存</button>
+      </Modal>
+    );
+    expect(screen.getByRole('radio', { name: 'リハ' })).toHaveFocus();
+    // 選んでいない「本番」はタブで止まらないので、ここから戻ると最後のボタンへ回る
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole('button', { name: '保存' })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole('radio', { name: 'リハ' })).toHaveFocus();
+  });
+
   it('closes when Esc is pressed', async () => {
     const onClose = vi.fn();
     render(
@@ -55,6 +71,19 @@ describe('<Modal>', () => {
     const dialog = screen.getByRole('dialog');
     const backdrop = dialog.parentElement!;
     await userEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the dialog open on backdrop click when closeOnBackdrop is false', async () => {
+    const onClose = vi.fn();
+    render(
+      <Modal open onClose={onClose} label="form" closeOnBackdrop={false}>
+        <button type="button">x</button>
+      </Modal>
+    );
+    await userEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

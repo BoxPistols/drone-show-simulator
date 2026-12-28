@@ -3,12 +3,13 @@
  * 配置・上限・負荷に応じた間引きをここで決め、描画側（useDroneShow）と画面側（ShowPage）が同じ答えを使う。
  */
 
+import { GAP_MS, LONGEST_FRAME_MS } from './hooks/resolution';
+
 export const MAX_PIPS = 4;
 /** 狭い画面（スマートフォン縦持ち）では 2 つまで */
 export const MAX_PIPS_COMPACT = 2;
+/** これ以下の画面の幅を「狭い」とみなす（px） */
 export const COMPACT_MAX_WIDTH = 480;
-/** show.css の 860px の切り替えと揃える（これ以下は下部に横並び） */
-export const MOBILE_MAX_WIDTH = 860;
 
 export interface PipRect {
   /** 左上原点の CSS ピクセル */
@@ -24,84 +25,79 @@ export function maxPipsFor({ lite, width }: { lite: boolean; width: number }): n
   return width <= COMPACT_MAX_WIDTH ? MAX_PIPS_COMPACT : MAX_PIPS;
 }
 
+/** 小窓を置ける範囲（左上原点の CSS ピクセル）。部品の寸法から components/hudLayout.ts が決める */
+export interface PipArea {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  /** column = 右端に縦に並べる（横長の舞台） / row = 下端に横に並べる（縦長の舞台） */
+  flow: 'column' | 'row';
+}
+
+/** 小窓の縦横比（幅 ÷ 高さ） */
 const ASPECT = 16 / 9;
+/** 小窓どうしのすき間（px） */
 const GAP = 10;
 
-interface LayoutInput {
-  width: number;
-  height: number;
-  count: number;
-  /** 設定パネルが開いているか（広い画面ではパネルの左へ逃がす） */
-  tweaksOpen: boolean;
-}
-
 /**
- * 小窓の位置。主要な操作（上部のナビ、左の演目カード、下部の再生操作・演目バー、視点の表示、設定パネル）に
- * 重ならない範囲に置き、入りきらなければ数を減らす（返す配列が要求より短くなる）。
- *
- * - 広い画面: 右側に縦 1 列、入らなければ 2 列
- * - 狭い画面: 再生操作の上に横 1 列
+ * 小窓の位置。操作の部品にかからない範囲（area）に収め、入りきらなければ数を減らす
+ * （返す配列が要求より短くなる）。並びは読む順（左上から右へ、次の行へ）。
  */
-export function pipLayout({ width, height, count, tweaksOpen }: LayoutInput): PipRect[] {
+export function pipLayout({ count, area }: { count: number; area: PipArea }): PipRect[] {
   if (count <= 0) return [];
-  return width > MOBILE_MAX_WIDTH
-    ? desktopLayout(width, height, count, tweaksOpen)
-    : mobileLayout(width, height, count);
+  return area.flow === 'column' ? columnLayout(area, count) : rowLayout(area, count);
 }
 
-/** 広い画面の余白。上部ナビの下から、視点の表示（下から約 300px。再生操作・演目バーはその下）の上まで */
-const DESKTOP_TOP = 112;
-const DESKTOP_BOTTOM = 310;
-const DESKTOP_MAX_H = 135;
-const DESKTOP_MIN_H = 72;
-/** 左の演目カード（left 40 + width 280）の右端 + 余白 */
-const DESKTOP_LEFT_LIMIT = 336;
-const DESKTOP_RIGHT = 24;
-/** 設定パネル（right 36 + width 280）の左へ */
-const DESKTOP_RIGHT_TWEAKS = 36 + 280 + 16;
+/** 縦に並べるときの高さの上限と下限（px）。下限より小さいと機体の並びが読み取れない（見た目） */
+const COLUMN_MAX_H = 135;
+const COLUMN_MIN_H = 72;
+/** 1 列だとこれより低くなるとき、2 列を試す（px、見た目）。細い縦の列より、少し大きい 2 列のほうが見やすい */
+const SINGLE_COLUMN_MIN_H = 88;
+/** 4 つを上限の大きさで縦に並べたときの、列の高さ（px） */
+export const FULL_COLUMN_H = MAX_PIPS * COLUMN_MAX_H + (MAX_PIPS - 1) * GAP;
 
-function desktopLayout(width: number, height: number, count: number, tweaksOpen: boolean) {
-  const right = tweaksOpen ? DESKTOP_RIGHT_TWEAKS : DESKTOP_RIGHT;
-  const avail = height - DESKTOP_TOP - DESKTOP_BOTTOM;
+function columnLayout(area: PipArea, count: number): PipRect[] {
+  const availW = area.right - area.left;
+  const availH = area.bottom - area.top;
   for (let n = count; n >= 1; n--) {
     for (const cols of n === 1 ? [1] : [1, 2]) {
       const rows = Math.ceil(n / cols);
-      const h = Math.floor(Math.min(DESKTOP_MAX_H, (avail - (rows - 1) * GAP) / rows));
-      // 1 列で窮屈なら 2 列を試す（縦長の 1 列より、少し大きい 2 列のほうが見やすい）
-      if (cols === 1 && n > 1 && h < 100) continue;
-      if (h < DESKTOP_MIN_H) continue;
-      const w = Math.round(h * ASPECT);
-      const left = width - right - cols * w - (cols - 1) * GAP;
-      if (left < DESKTOP_LEFT_LIMIT) continue;
-      // 読む順（左上から右へ、次の行へ）に 1 つ目、2 つ目…と並べる
-      const rects: PipRect[] = [];
-      for (let k = 0; k < n; k++) {
-        const col = k % cols;
-        const row = Math.floor(k / cols);
-        rects.push({ x: left + col * (w + GAP), y: DESKTOP_TOP + row * (h + GAP), w, h });
-      }
-      return rects;
+      const h = Math.floor(
+        Math.min(
+          COLUMN_MAX_H,
+          (availH - (rows - 1) * GAP) / rows,
+          (availW - (cols - 1) * GAP) / cols / ASPECT
+        )
+      );
+      if (cols === 1 && n > 1 && h < SINGLE_COLUMN_MIN_H) continue;
+      if (h < COLUMN_MIN_H) continue;
+      const w = Math.floor(h * ASPECT);
+      const x0 = area.right - cols * w - (cols - 1) * GAP;
+      return Array.from({ length: n }, (_, k) => ({
+        x: x0 + (k % cols) * (w + GAP),
+        y: area.top + Math.floor(k / cols) * (h + GAP),
+        w,
+        h,
+      }));
     }
   }
   return [];
 }
 
-/** 狭い画面。視点の表示（下から約 206px）の上に横並び。上部ナビと演目カードの見出しにはかけない */
-const MOBILE_BOTTOM = 216;
-const MOBILE_TOP_LIMIT = 236;
-const MOBILE_SIDE = 16;
-const MOBILE_MAX_W = 180;
-const MOBILE_MIN_W = 120;
+/** 横に並べるときの幅の上限と下限（px、見た目） */
+const ROW_MAX_W = 180;
+const ROW_MIN_W = 120;
 
-function mobileLayout(width: number, height: number, count: number) {
+function rowLayout(area: PipArea, count: number): PipRect[] {
+  const availW = area.right - area.left;
   for (let n = count; n >= 1; n--) {
-    const w = Math.floor(Math.min(MOBILE_MAX_W, (width - MOBILE_SIDE * 2 - (n - 1) * GAP) / n));
-    if (w < MOBILE_MIN_W) continue;
+    const w = Math.floor(Math.min(ROW_MAX_W, (availW - (n - 1) * GAP) / n));
+    if (w < ROW_MIN_W) continue;
     const h = Math.round(w / ASPECT);
-    const y = height - MOBILE_BOTTOM - h;
-    if (y < MOBILE_TOP_LIMIT) return [];
-    const total = n * w + (n - 1) * GAP;
-    const x0 = Math.round((width - total) / 2);
+    const y = area.bottom - h;
+    if (y < area.top) return [];
+    const x0 = Math.round(area.left + (availW - n * w - (n - 1) * GAP) / 2);
     return Array.from({ length: n }, (_, k) => ({ x: x0 + k * (w + GAP), y, w, h }));
   }
   return [];
@@ -143,6 +139,8 @@ export function shouldUpdatePip(frame: number, slot: number, interval: number): 
 
 export interface PipBudgetOptions {
   windowFrames?: number;
+  /** 1 窓の長さの上限（ms）。遅い端末では、フレーム数がそろうのを待たずに判定する */
+  windowMs?: number;
   warmupMs?: number;
   upgradeCooldownMs?: number;
   maxUpgrades?: number;
@@ -161,15 +159,19 @@ export interface PipBudget {
 const ABSOLUTE_SLOW_MS = 40;
 const MIN_SLOW_MS = 24;
 const MIN_FAST_MS = 18;
+/** 時間で区切った窓にも、最低これだけのフレームを入れる */
+const MIN_WINDOW_FRAMES = 8;
 
 export function createPipBudget(opts: PipBudgetOptions, startedAt: number): PipBudget {
   const windowFrames = opts.windowFrames ?? 60;
+  const windowMs = opts.windowMs ?? 3000;
   const warmupMs = opts.warmupMs ?? 1500;
   const cooldown = opts.upgradeCooldownMs ?? 8000;
   const maxUpgrades = opts.maxUpgrades ?? 3;
 
   let level = 0;
   let acc = 0;
+  let spent = 0;
   let n = 0;
   const samples = new Float64Array(windowFrames);
   // 表示装置のリフレッシュ間隔の推定（窓の速いほうから 10% の位置の最小値）。resolution.ts と同じ考え方
@@ -192,16 +194,19 @@ export function createPipBudget(opts: PipBudgetOptions, startedAt: number): PipB
     push(dtMs, now, requested) {
       if (requested <= 0) return null;
       if (now - startedAt < warmupMs) return null;
-      if (dtMs <= 0 || dtMs > 250) return null;
+      if (dtMs <= 0 || dtMs >= GAP_MS) return null;
       samples[n] = dtMs;
-      acc += dtMs;
+      acc += Math.min(dtMs, LONGEST_FRAME_MS);
+      spent += dtMs;
       n++;
-      if (n < windowFrames) return null;
+      const enough = n >= windowFrames || (spent >= windowMs && n >= MIN_WINDOW_FRAMES);
+      if (!enough) return null;
       const avg = acc / n;
       const sorted = Array.from(samples.subarray(0, n)).sort((a, b) => a - b);
       const p10 = sorted[Math.floor(n * 0.1)]!;
       if (p10 >= 4 && p10 < refreshMs) refreshMs = p10;
       acc = 0;
+      spent = 0;
       n = 0;
       const base = Number.isFinite(refreshMs) ? refreshMs : 1000 / 60;
       const slowMs = Math.max(base * 1.5, MIN_SLOW_MS);

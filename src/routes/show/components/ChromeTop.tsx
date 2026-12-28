@@ -1,71 +1,35 @@
 import { memo } from 'react';
 import { NavLink } from 'react-router-dom';
 import { BrandMark } from '~/components/icons/BrandMark';
+import { Icon } from '~/components/icons/Icon';
+import { NAV_ITEMS } from '~/components/layout/navItems';
 
-interface Stat {
-  label: string;
-  value: string;
-  unit?: string;
-}
-
-interface Props {
-  stats: readonly Stat[];
-}
-
-interface NavItem {
-  to: string;
-  jp: string;
-  en: string;
-  end?: boolean;
-}
-const NAV: readonly NavItem[] = [
-  { to: '/', jp: '観賞', en: 'Show', end: true },
-  { to: '/fleet', jp: '機体', en: 'Fleet' },
-  { to: '/choreography', jp: '振付', en: 'Choreo' },
-  { to: '/schedule', jp: '運航', en: 'Schedule' },
-];
-
-export const ChromeTop = memo(function ChromeTop({ stats }: Props) {
+/**
+ * 舞台の上に重ねる上のメニュー。ほかのページのメニュー（NavBar）と同じ位置・同じ並びにして、
+ * ページを移っても押す場所が動かないようにする。地の色だけを舞台用の暗がりに替える（show.css）。
+ */
+export const ChromeTop = memo(function ChromeTop() {
   return (
-    <div className="hud chrome-top">
-      <div className="brand">
-        <div className="brand-mark">
-          <BrandMark size={22} />
-        </div>
-        <div className="brand-text">
-          <div className="jp">星群</div>
-          <div className="en">Astra Flock ・ Live</div>
-        </div>
-      </div>
-      <nav className="show-nav" aria-label="プライマリナビゲーション">
-        {NAV.map((item) => (
+    <header className="app-nav show-menu show-fade">
+      <span className="nav-brand">
+        <span className="nav-mark">
+          <BrandMark size={18} />
+        </span>
+        <span className="nav-brand-text">星群</span>
+      </span>
+      <nav className="nav-items" aria-label="プライマリナビゲーション">
+        {NAV_ITEMS.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.end}
-            className={({ isActive }) => 'sn-item' + (isActive ? ' active' : '')}
+            end={item.to === '/'}
+            className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
           >
-            <span className="jp">{item.jp}</span>
-            <span className="en">{item.en}</span>
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
           </NavLink>
         ))}
       </nav>
-      <div className="chrome-top-right">
-        <div className="live-pill" role="status" aria-label="ライブ配信中">
-          <span className="live-dot" aria-hidden="true" /> ON AIR
-        </div>
-        <div className="stat-cluster">
-          {stats.map((s) => (
-            <div className="stat" key={s.label}>
-              <div className="stat-label">{s.label}</div>
-              <div className="stat-value">
-                {s.value}
-                {s.unit && <span className="stat-unit">{s.unit}</span>}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+    </header>
   );
 });

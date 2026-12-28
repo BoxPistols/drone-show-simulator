@@ -1,128 +1,692 @@
-.sc-main { flex:1; display:flex; flex-direction:column; min-width:0; overflow: hidden; }
-.sc-head { padding:24px 32px 18px; display:flex; justify-content:space-between; align-items:flex-end; border-bottom:1px solid var(--hair); }
-.sc-head .jp { font-family:var(--mincho); font-size:26px; letter-spacing:0.08em; font-weight:500; }
-.sc-head .en { font-family:"Poppins",sans-serif; font-size:11px; letter-spacing:0.28em; text-transform:uppercase; color:var(--pink); margin-top:4px; }
-.sc-actions { display:flex; gap:8px; }
-.sc-btn { padding:8px 14px; border-radius:8px; border:1px solid var(--hair); background:rgba(255,255,255,0.04); color:var(--text-1); font-size:12px; cursor:pointer; font-family:var(--font-sans); letter-spacing:0.06em; }
-.sc-btn:hover { background:rgba(255,255,255,0.08); color:#fff; }
-.sc-btn.primary { background:var(--moon); color:#02030a; border-color:var(--moon); font-weight:500; }
+/**
+ * 運航ページ。広い画面ではカレンダーと予定の中身を左右に並べ、それぞれを送る。
+ * 1000px 以下では縦に並べ、ページ全体を 1 本で送る（中に別の送り窓を作らない）。
+ */
 
-.sc-body { flex:1; display:flex; overflow:hidden; }
-.sc-cal { flex:1; overflow:auto; padding:24px 32px 32px; }
-.cal-nav { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:16px; }
-.cal-month { font-family:var(--mincho); font-size:22px; letter-spacing:0.1em; }
-.cal-month .en { font-family:"Poppins",sans-serif; font-size:11px; color:var(--text-3); letter-spacing:0.22em; margin-left:10px; text-transform:uppercase; }
-.cal-arrows { display:flex; gap:4px; }
-.cal-arr { width:32px; height:32px; border:1px solid var(--hair); background:rgba(255,255,255,0.03); color:var(--text-1); border-radius:8px; cursor:pointer; }
-.cal-arr:hover { background:rgba(255,255,255,0.08); }
+.sc-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
 
-.cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
-.cal-dow { padding:8px 10px; font-family:"Poppins",sans-serif; font-size:9px; letter-spacing:0.22em; text-transform:uppercase; color:var(--text-3); text-align:center; }
-.cal-dow.sat { color:#6ed3e6; }
-.cal-dow.sun { color:#ff8b91; }
+/* ==== 見出し ==== */
+.sc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 24px 12px;
+}
+.sc-head h1 {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.sc-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border-top: 1px solid var(--line);
+}
+.sc-left {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 24px 16px;
+}
+
+/* ==== カレンダー ==== */
+.sc-cal {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.cal-nav h2 {
+  margin: 0 8px 0 0;
+  /* 月が 1 桁でも 2 桁でも、右のボタンの位置が動かないようにする */
+  min-width: 7.2em;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cal-nav > .ui-btn {
+  margin-left: 4px;
+}
+.cal-legend {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.cal-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cal-legend .show .ui-icon,
+.cal-ev.show > .ui-icon {
+  color: var(--accent);
+}
+.cal-legend .rehearsal .ui-icon,
+.cal-ev.rehearsal > .ui-icon {
+  color: var(--violet);
+}
+
+.cal-grid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--line);
+  overflow: hidden;
+}
+.cal-grid:focus {
+  outline: none;
+}
+.cal-row {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+}
+.cal-dows {
+  flex: none;
+}
+.cal-dows > div {
+  padding: 6px 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.cal-dows > div:first-child {
+  color: var(--danger);
+}
+.cal-dows > div:last-child {
+  color: var(--accent);
+}
 .cal-cell {
-  aspect-ratio:1.2;
-  background:rgba(255,255,255,0.02);
-  border:1px solid var(--hair);
-  border-radius:8px;
-  padding:8px 10px;
-  cursor:pointer;
-  position:relative;
-  transition:all 0.12s;
-  overflow:hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-height: 92px;
+  padding: 5px 6px;
+  background: var(--surface);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
 }
-.cal-cell:hover { border-color:var(--hair-2); background:rgba(255,255,255,0.04); }
-.cal-cell.other { opacity:0.3; }
-.cal-cell.today { border-color:var(--pink); }
-.cal-cell.selected { background:var(--moon-dim); border-color:var(--moon); }
-.cal-day { font-family:"Poppins",sans-serif; font-size:13px; color:var(--text-1); font-variant-numeric:tabular-nums; }
-.cal-cell.today .cal-day { color:var(--pink); font-weight:500; }
-.cal-events { margin-top:6px; display:flex; flex-direction:column; gap:3px; }
+@media (hover: hover) {
+  .cal-cell:hover {
+    background: var(--surface-2);
+  }
+}
+.cal-cell.other {
+  background: var(--bg);
+  color: var(--text-3);
+}
+.cal-day {
+  align-self: flex-start;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 13px;
+  font-size: var(--fs-md);
+  line-height: 26px;
+  text-align: center;
+}
+/* 今日は塗りつぶした丸、選んでいる日は太い枠。色が分からなくても別の形で見分けられる */
+.cal-cell[aria-current='date'] .cal-day {
+  background: var(--text);
+  color: var(--surface);
+  font-weight: 700;
+}
+.cal-cell[aria-selected='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--text);
+}
+.cal-cell:focus-visible {
+  z-index: 1;
+  outline-offset: -5px;
+}
 .cal-ev {
-  padding:3px 6px;
-  border-radius:4px;
-  font-size:10px;
-  white-space:nowrap;
-  overflow:hidden;
-  text-overflow:ellipsis;
-  font-family:var(--font-sans);
-  letter-spacing:0.02em;
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  align-items: center;
+  column-gap: 5px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
 }
-.cal-ev.show { background:rgba(49,169,199,0.2); color:#6ed3e6; border-left:2px solid #31a9c7; }
-.cal-ev.rehearsal { background:rgba(251,191,36,0.14); color:#fbbf24; }
-.cal-ev.maint { background:rgba(239,68,68,0.12); color:#f87171; }
-.cal-weather { position:absolute; top:8px; right:8px; font-size:11px; }
-
-/* Right: details drawer */
-.sc-drawer { width:380px; flex-shrink:0; border-left:1px solid var(--hair); background:var(--panel); overflow:auto; padding:24px 24px 32px; }
-.dr-date { font-family:var(--mincho); font-size:22px; letter-spacing:0.06em; margin-bottom:2px; }
-.dr-date .dow { color:var(--text-3); font-size:13px; margin-left:10px; }
-.dr-sub { font-family:"Poppins",sans-serif; font-size:10px; letter-spacing:0.22em; color:var(--moon); text-transform:uppercase; margin-bottom:22px; }
-
-.sect { margin-bottom:22px; }
-.sect-head { font-family:"Poppins",sans-serif; font-size:9px; letter-spacing:0.22em; text-transform:uppercase; color:var(--text-3); margin-bottom:10px; display:flex; justify-content:space-between; align-items:baseline; }
-.sect-head .jp { font-family:var(--font-sans); font-size:11px; color:var(--text-2); letter-spacing:0.14em; text-transform:none; }
-
-.ev-card {
-  padding:14px 14px;
-  background: rgba(49,169,199,0.08);
-  border:1px solid rgba(49,169,199,0.25);
-  border-radius:10px;
-  margin-bottom:10px;
+.cal-cell[aria-selected='true'] .cal-ev {
+  background: var(--surface);
 }
-.ev-time { font-family:"Poppins",sans-serif; font-size:11px; color:var(--moon); letter-spacing:0.14em; }
-.ev-title { font-family:var(--mincho); font-size:16px; letter-spacing:0.04em; margin:4px 0 2px; }
-.ev-venue { font-size:11.5px; color:var(--text-2); }
-.ev-meta { margin-top:10px; display:flex; gap:14px; font-size:11px; color:var(--text-2); font-family:var(--mono); letter-spacing:0.04em; }
-.ev-meta span b { color:var(--text-0); font-weight:500; margin-left:4px; }
+.cal-ev.show {
+  background: var(--accent-soft);
+}
+.cal-ev.rehearsal {
+  background: var(--violet-soft);
+}
+.cal-time {
+  color: var(--text-2);
+}
+.cal-title {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-more {
+  padding-left: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
 
-.row { display:flex; justify-content:space-between; padding:9px 0; border-bottom:1px solid rgba(255,255,255,0.04); font-size:12px; }
-.row:last-child { border:0; }
-.row .l { color:var(--text-2); }
-.row .v { color:var(--text-0); font-family:var(--mono); letter-spacing:0.04em; }
+.sc-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+.sc-tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  cursor: pointer;
+}
+.sc-main input[type='checkbox'] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
 
-/* Pre-flight state summary (Phase 3-I) */
-.pf-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.pf-item {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid var(--hair);
+/* ==== 選んだ日の予定 ==== */
+.sc-drawer {
+  flex: none;
+  width: 400px;
+  overflow: auto;
+  padding: 12px 24px 24px;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+.sc-day {
+  display: flex;
+  align-items: center;
+  margin-right: -12px;
+}
+.sc-day h2 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sc-day-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+/* 残り日数と、出発準備のまとめ。日付の隣に入らなければ、まとめて次の行へ送る */
+.sc-ready {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.sc-ready > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sc-ready > .ok .ui-icon {
+  color: var(--ok);
+}
+.sc-ready > .warn {
+  color: var(--text);
+}
+.sc-ready > .warn .ui-icon {
+  color: var(--warn);
+}
+.sc-day .ui-icon-btn:disabled {
+  opacity: 0.35;
+}
+.sc-pick {
+  display: grid;
+  margin: 8px 0 4px;
+}
+.sc-pick > label {
+  justify-content: flex-start;
+}
+.sc-pick span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sc-tags {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.sc-sample-mark {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.sc-title {
+  margin: 8px 0 10px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sc-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.sc-facts li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sc-facts .ui-icon {
+  color: var(--text-3);
+}
+.sc-facts .sub {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.sc-notes {
+  margin-top: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.sc-alert {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 12px 4px;
   border-radius: 8px;
-  padding: 10px 12px;
-  border-left-width: 3px;
+  background: var(--warn-soft);
+  line-height: 1.6;
 }
-.pf-item.ok { border-left-color: var(--ok); }
-.pf-item.warn { border-left-color: var(--warn); }
-.pf-label { font-family: "Poppins", sans-serif; font-size: 9px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--text-3); margin-bottom: 4px; }
-.pf-value { font-family: var(--mono); font-size: 13px; color: var(--text-0); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.sc-alert .ui-icon {
+  margin-top: 2px;
+  color: var(--warn);
+}
+.sc-alert a {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sc-links {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.sc-wide {
+  width: 100%;
+}
 
-.checklist { font-size:12px; }
-.check-item { display:flex; align-items:center; gap:10px; padding:8px 0; color:var(--text-1); }
-.check-box { width:16px; height:16px; border-radius:4px; border:1.5px solid var(--hair-2); background: transparent; display:grid; place-items:center; font-size:10px; flex-shrink:0; }
-.check-box.on { background:var(--ok); border-color:var(--ok); color:#02030a; }
-.check-box.warn { background:var(--warn); border-color:var(--warn); color:#02030a; }
-.check-item.done { color:var(--text-2); }
+.sc-event section {
+  margin-top: 28px;
+}
+.sc-event section h4 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 4px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.sc-count {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
 
-.crew-row { display:flex; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid rgba(255,255,255,0.04); }
-.crew-ava { width:32px; height:32px; border-radius:50%; display:grid; place-items:center; font-family:"Poppins",sans-serif; font-size:10px; font-weight:500; color:#02030a; }
-.crew-info { flex:1; }
-.crew-name { font-family:var(--mincho); font-size:13px; color:var(--text-0); }
-.crew-role { font-size:10px; color:var(--text-3); font-family:"Poppins",sans-serif; letter-spacing:0.18em; text-transform:uppercase; margin-top:2px; }
-.crew-status { font-size:10px; color:var(--ok); font-family:"Poppins",sans-serif; letter-spacing:0.14em; text-transform:uppercase; }
+/* 当日までの確認 */
+.sc-checks,
+.sc-crew {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sc-checks li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.sc-checks li:has(.late) {
+  display: block;
+}
+.sc-checks label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.sc-due {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.sc-due.late {
+  margin: -4px 0 8px 30px;
+  color: var(--danger);
+}
 
-.wx-panel { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
-.wx-item { background:rgba(255,255,255,0.03); border:1px solid var(--hair); border-radius:8px; padding:10px 12px; }
-.wx-k { font-family:"Poppins",sans-serif; font-size:8px; letter-spacing:0.2em; text-transform:uppercase; color:var(--text-3); }
-.wx-v { font-family:"Poppins",sans-serif; font-size:16px; font-variant-numeric:tabular-nums; margin-top:4px; }
-.wx-v.ok { color:var(--ok); }
-.wx-v.warn { color:var(--warn); }
+/* 担当 */
+.sc-crew li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--line);
+}
+.sc-role {
+  margin-left: 10px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.sc-reply {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 96px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+@media (hover: hover) {
+  .sc-reply:hover {
+    background: var(--surface-2);
+  }
+}
+.sc-reply.on {
+  border-color: transparent;
+  background: var(--ok-soft);
+}
+.sc-reply.on .ui-icon {
+  color: var(--ok);
+}
+.sc-reply:not(.on) .ui-icon {
+  color: var(--warn);
+}
+.sc-crew + .ui-btn {
+  margin-top: 12px;
+}
+.sc-own {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 28px;
+}
 
-/* ==== Responsive (mobile / tablet) ====
-   ページの CSS は route の遅延読込で共通 CSS より後に読まれる。
-   モバイル用の上書きは同じファイルの末尾に置き、上の基本指定より後に来るようにする */
-@media (max-width: 860px) {
-  .sc-head { padding: 14px 14px 12px; flex-direction: column; align-items: flex-start; gap: 10px; }
-  .sc-body { flex-direction: column; overflow: auto; }
-  .sc-drawer { width: 100% !important; border-left: none; border-top: 1px solid var(--hair); padding: 18px 14px 24px; }
-  .sc-cal { padding: 14px; }
-  .cal-cell { padding: 4px 6px; }
+.sc-none {
+  display: grid;
+  gap: 8px;
+  padding: 24px 0;
+}
+.sc-none p {
+  margin-bottom: 8px;
+  color: var(--text-2);
+}
+.sc-none .ui-btn {
+  min-height: 48px;
+  padding: 8px 14px;
+  white-space: normal;
+}
+
+/* ==== 予定を足す欄 ==== */
+.ef {
+  display: grid;
+  gap: 16px;
+  width: min(480px, calc(100vw - 82px));
+}
+.ef h2 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+.ef .ui-seg > label {
+  flex: 1;
+}
+.ef-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 12px;
+}
+.ef-row:has(> .ef-venue) {
+  grid-template-columns: 2.4fr 1fr;
+}
+.ef-field {
+  min-width: 0;
+}
+.ef-field > label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.ef-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ef-input .unit {
+  flex: none;
+  color: var(--text-2);
+}
+.ef-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+.ef-hint {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+/* 物理キーボードの無い端末には要らない説明 */
+@media (hover: none) and (pointer: coarse) {
+  .ef-hint {
+    display: none;
+  }
+}
+/* 横向きの携帯など高さが足りない画面でも、保存が常に見えるように下端へ貼り付ける */
+.ef-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--pad));
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: 12px var(--pad);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* ==== 幅に合わせた並べ替え ==== */
+@media (max-width: 1000px) {
+  .sc-main {
+    display: block;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .sc-body {
+    display: block;
+  }
+  .sc-left {
+    display: block;
+    overflow: visible;
+  }
+  .sc-drawer {
+    width: auto;
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding-bottom: max(32px, env(safe-area-inset-bottom, 0px));
+  }
+  .sc-event,
+  .sc-none {
+    max-width: 640px;
+  }
+}
+
+@media (max-width: 640px) {
+  .sc-head {
+    padding: 14px 16px 12px;
+  }
+  /* 320px の幅でも、見出しと「予定を追加」が 1 行に収まる大きさ */
+  .sc-head h1 {
+    font-size: clamp(17px, 5.4vw, 24px);
+    white-space: nowrap;
+  }
+  .sc-left {
+    padding: 8px 8px 12px;
+  }
+  .sc-drawer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .cal-nav {
+    flex-wrap: wrap;
+    padding: 0 8px;
+  }
+  .cal-nav h2 {
+    min-width: 6.4em;
+    font-size: 18px;
+  }
+  /* マスには種類の印しか出ないので、意味を表のすぐ上に添える */
+  .cal-legend {
+    order: 1;
+    width: 100%;
+    margin: 2px 0 0;
+  }
+  .cal-nav > .ui-btn {
+    margin-left: auto;
+  }
+  /* 1 日の幅が 50px ほどなので、予定は種類の印だけにする（中身は下に出る） */
+  .cal-cell {
+    min-height: 52px;
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    align-content: start;
+    gap: 2px 0;
+    padding: 3px 0;
+  }
+  .cal-ev + .cal-ev {
+    margin-left: 2px;
+  }
+  .cal-day,
+  .cal-more {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+  .cal-ev {
+    display: inline-flex;
+    padding: 1px 5px;
+  }
+  .cal-time,
+  .cal-title {
+    display: none;
+  }
+  .sc-tools {
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+  .sc-tools .ui-btn {
+    padding: 0 12px;
+  }
+  .ui-modal:has(.ef) {
+    --pad: 16px;
+  }
+  .ef {
+    width: min(480px, calc(100vw - 66px));
+  }
+  .ef-row {
+    grid-template-columns: 1.3fr 1fr;
+  }
+  .ef-date {
+    grid-column: 1 / -1;
+  }
+  .ef-row:has(> .ef-venue) {
+    grid-template-columns: 1.6fr 1fr;
+  }
+}
+
+/* ==== 端末が色を置き換える設定（ハイコントラスト） ====
+   塗りは地の色に置き換わって消えるので、マスの間の線と、今日の丸をシステムの色で塗り直す。
+   今日と選んだ日が同じ枠になると見分けられないので、枠は選んだ日だけに付ける */
+@media (forced-colors: active) {
+  .cal-grid {
+    background: CanvasText;
+  }
+  .cal-cell.other {
+    color: GrayText;
+  }
+  .cal-cell[aria-current='date']:not([aria-selected='true'], :focus-visible) {
+    outline: none;
+  }
+  .cal-cell[aria-current='date'] .cal-day {
+    forced-color-adjust: none;
+    background: CanvasText;
+    color: Canvas;
+  }
 }

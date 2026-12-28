@@ -29,4 +29,27 @@ test.describe('Fleet operations', () => {
     await expect(page.getByRole('table')).toBeVisible();
     await expect(page.getByRole('listbox', { name: /格子表示/ })).toBeHidden();
   });
+
+  test('the grid is a single tab stop and moves with the arrow keys', async ({ page }) => {
+    await page.goto('/fleet');
+    await expect(page.locator('[role="option"][tabindex="0"]')).toHaveCount(1);
+    await page.getByRole('option', { name: /^AS-001 / }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('option', { name: /^AS-002 / })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('complementary', { name: /AS-002/ })).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('complementary', { name: /AS-003/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('complementary')).toBeHidden();
+    await expect(page.getByRole('option', { name: /^AS-003 / })).toBeFocused();
+  });
+
+  test('the search box uses the full width on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/fleet');
+    const box = await page.getByRole('searchbox').boundingBox();
+    expect(box!.width).toBeGreaterThan(300);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  });
 });

@@ -1,4 +1,4 @@
-/* Minimal box-sizing + button reset (legacy chrome.css already covers most). */
+/* 箱の計算とボタン・入力欄の初期化 */
 *,
 *::before,
 *::after {

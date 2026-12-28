@@ -1,24 +1,44 @@
 import { memo } from 'react';
+import { Icon } from '~/components/icons/Icon';
 import { droneIdFromIndex } from '~/lib/droneId';
 import type { DroneCoord, PipView } from '../types';
+import { type Store, useStoreValue } from './store';
 
 interface Props {
   /** 実際に描いている小窓（上限・配置・負荷の判定後） */
   views: readonly PipView[];
-  coords: readonly DroneCoord[];
+  coords: Store<readonly DroneCoord[]>;
   onPromote: (index: number) => void;
   onRemove: (index: number) => void;
 }
 
-function fmtCoord(c: DroneCoord | undefined): string {
-  if (!c) return '位置を取得中';
-  return `x ${c.x.toFixed(1)} y ${c.y.toFixed(1)} z ${c.z.toFixed(1)} m`;
+/** 目で見る人には高さだけ、読み上げには 3 方向の位置も出す（canvas の中身は読み上げられないため） */
+function Position({ coords, index }: { coords: Store<readonly DroneCoord[]>; index: number }) {
+  const height = useStoreValue(coords, (list) => {
+    const c = list.find((d) => d.index === index);
+    return c ? Math.round(c.y) : null;
+  });
+  const text = useStoreValue(coords, (list) => {
+    const c = list.find((d) => d.index === index);
+    return c ? `x ${c.x.toFixed(1)} y ${c.y.toFixed(1)} z ${c.z.toFixed(1)} m` : '位置を取得中';
+  });
+  return (
+    <>
+      {height !== null && (
+        <span className="pip-height show-fade" aria-hidden="true">
+          高さ {height} m
+        </span>
+      )}
+      <span className="show-vh" id={`pip-desc-${String(index)}`}>
+        {text}
+      </span>
+    </>
+  );
 }
 
 /**
  * 小窓の枠と操作。映像そのものは useDroneShow が同じ canvas の同じ位置に描くので、ここは透明な枠と文字だけ。
- * canvas の中身は読み上げられないため、機体 ID と座標を文字でも出す（座標は約 5 回/秒の更新で、読み上げの
- * うるささを避けて aria-live にはしない）。
+ * 位置は約 5 回/秒の更新なので、読み上げのうるささを避けて aria-live にはしない。
  */
 export const PipViews = memo(function PipViews({ views, coords, onPromote, onRemove }: Props) {
   if (views.length === 0) return null;
@@ -26,7 +46,6 @@ export const PipViews = memo(function PipViews({ views, coords, onPromote, onRem
     <section className="pip-layer" aria-label="小窓（他の機体の目線）">
       {views.map((v, k) => {
         const id = droneIdFromIndex(v.index);
-        const descId = `pip-desc-${String(v.index)}`;
         return (
           <div
             key={v.index}
@@ -38,20 +57,20 @@ export const PipViews = memo(function PipViews({ views, coords, onPromote, onRem
               className="pip-main"
               onClick={() => onPromote(v.index)}
               aria-label={`小窓 ${String(k + 1)}: ${id} の目線。押すとメインの視点にする`}
-              aria-describedby={descId}
+              aria-describedby={`pip-desc-${String(v.index)}`}
+              title="押すとメインの視点にします"
             >
-              <span className="pip-id">{id}</span>
-              <span className="pip-coords" id={descId}>
-                {fmtCoord(coords.find((c) => c.index === v.index))}
-              </span>
+              <span className="pip-id drone-id">{id}</span>
+              <Position coords={coords} index={v.index} />
             </button>
             <button
               type="button"
-              className="pip-close"
+              className="pip-close show-fade"
               onClick={() => onRemove(v.index)}
               aria-label={`${id} の小窓を閉じる`}
+              title="小窓を閉じる"
             >
-              <span aria-hidden="true">×</span>
+              <Icon name="close" size={18} />
             </button>
           </div>
         );
